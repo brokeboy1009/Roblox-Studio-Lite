@@ -139,6 +139,10 @@ var _look_mouse_down: bool = false
 var _joystick_mouse_down: bool = false
 var _joystick_base: Panel
 var _joystick_knob: Panel
+var _playtest_menu_panel: Panel
+var _chat_panel: Panel
+var _chat_log: RichTextLabel
+var _chat_input: LineEdit
 
 # UI Nodes
 var _studio_layer: CanvasLayer
@@ -1110,6 +1114,154 @@ func _build_touch_controls() -> void:
 	jump_btn.button_down.connect(func(): _jump_queued = true)
 	_touch_pad.add_child(jump_btn)
 
+	# Roblox-style top-left playtest controls: menu first, chat beside it.
+	var menu_btn := Button.new()
+	menu_btn.name = "PlaytestMenuButton"
+	menu_btn.text = "☰"
+	menu_btn.anchor_left = 0.0
+	menu_btn.anchor_top = 0.0
+	menu_btn.anchor_right = 0.0
+	menu_btn.anchor_bottom = 0.0
+	menu_btn.offset_left = 12.0
+	menu_btn.offset_top = 12.0
+	menu_btn.offset_right = 54.0
+	menu_btn.offset_bottom = 54.0
+	menu_btn.custom_minimum_size = Vector2(42.0, 42.0)
+	menu_btn.focus_mode = Control.FOCUS_NONE
+	menu_btn.add_theme_font_size_override("font_size", 25)
+	menu_btn.pressed.connect(_toggle_playtest_menu)
+	_touch_pad.add_child(menu_btn)
+
+	var chat_btn := Button.new()
+	chat_btn.name = "PlaytestChatButton"
+	chat_btn.text = "💬"
+	chat_btn.anchor_left = 0.0
+	chat_btn.anchor_top = 0.0
+	chat_btn.anchor_right = 0.0
+	chat_btn.anchor_bottom = 0.0
+	chat_btn.offset_left = 62.0
+	chat_btn.offset_top = 12.0
+	chat_btn.offset_right = 104.0
+	chat_btn.offset_bottom = 54.0
+	chat_btn.custom_minimum_size = Vector2(42.0, 42.0)
+	chat_btn.focus_mode = Control.FOCUS_NONE
+	chat_btn.pressed.connect(_toggle_playtest_chat)
+	_touch_pad.add_child(chat_btn)
+
+	_build_playtest_menu()
+	_build_playtest_chat()
+
+func _build_playtest_menu() -> void:
+	_playtest_menu_panel = Panel.new()
+	_playtest_menu_panel.name = "PlaytestMenuPanel"
+	_playtest_menu_panel.anchor_left = 0.0
+	_playtest_menu_panel.anchor_top = 0.0
+	_playtest_menu_panel.anchor_right = 0.0
+	_playtest_menu_panel.anchor_bottom = 0.0
+	_playtest_menu_panel.offset_left = 12.0
+	_playtest_menu_panel.offset_top = 62.0
+	_playtest_menu_panel.offset_right = 252.0
+	_playtest_menu_panel.offset_bottom = 194.0
+	_playtest_menu_panel.visible = false
+	_playtest_menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_touch_pad.add_child(_playtest_menu_panel)
+
+	var menu_box := VBoxContainer.new()
+	menu_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_box.add_theme_constant_override("separation", 6)
+	menu_box.offset_left = 10.0
+	menu_box.offset_top = 8.0
+	menu_box.offset_right = -10.0
+	menu_box.offset_bottom = -8.0
+	_playtest_menu_panel.add_child(menu_box)
+
+	var menu_title := Label.new()
+	menu_title.text = "Menu"
+	menu_box.add_child(menu_title)
+
+	var resume_btn := Button.new()
+	resume_btn.text = "Resume"
+	resume_btn.custom_minimum_size = Vector2(0.0, 38.0)
+	resume_btn.pressed.connect(_toggle_playtest_menu)
+	menu_box.add_child(resume_btn)
+
+	var stop_btn := Button.new()
+	stop_btn.text = "Stop Playtest"
+	stop_btn.custom_minimum_size = Vector2(0.0, 38.0)
+	stop_btn.pressed.connect(_on_playtest_pressed)
+	menu_box.add_child(stop_btn)
+
+func _build_playtest_chat() -> void:
+	_chat_panel = Panel.new()
+	_chat_panel.name = "PlaytestChatPanel"
+	_chat_panel.anchor_left = 0.0
+	_chat_panel.anchor_top = 0.0
+	_chat_panel.anchor_right = 0.0
+	_chat_panel.anchor_bottom = 0.0
+	_chat_panel.offset_left = 12.0
+	_chat_panel.offset_top = 62.0
+	_chat_panel.offset_right = 312.0
+	_chat_panel.offset_bottom = 302.0
+	_chat_panel.visible = false
+	_chat_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_touch_pad.add_child(_chat_panel)
+
+	var chat_box := VBoxContainer.new()
+	chat_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chat_box.add_theme_constant_override("separation", 6)
+	chat_box.offset_left = 8.0
+	chat_box.offset_top = 8.0
+	chat_box.offset_right = -8.0
+	chat_box.offset_bottom = -8.0
+	_chat_panel.add_child(chat_box)
+
+	var chat_title := Label.new()
+	chat_title.text = "Chat"
+	chat_box.add_child(chat_title)
+
+	_chat_log = RichTextLabel.new()
+	_chat_log.bbcode_enabled = false
+	_chat_log.scroll_following = true
+	_chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chat_log.text = "Local playtest chat"
+	chat_box.add_child(_chat_log)
+
+	var chat_row := HBoxContainer.new()
+	chat_box.add_child(chat_row)
+
+	_chat_input = LineEdit.new()
+	_chat_input.placeholder_text = "Type a message..."
+	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_input.text_submitted.connect(_on_playtest_chat_submitted)
+	chat_row.add_child(_chat_input)
+
+	var send_btn := Button.new()
+	send_btn.text = "Send"
+	send_btn.pressed.connect(func(): _on_playtest_chat_submitted(_chat_input.text))
+	chat_row.add_child(send_btn)
+
+func _toggle_playtest_menu() -> void:
+	if _playtest_menu_panel != null:
+		_playtest_menu_panel.visible = not _playtest_menu_panel.visible
+		if _playtest_menu_panel.visible and _chat_panel != null:
+			_chat_panel.visible = false
+
+func _toggle_playtest_chat() -> void:
+	if _chat_panel != null:
+		_chat_panel.visible = not _chat_panel.visible
+		if _chat_panel.visible and _playtest_menu_panel != null:
+			_playtest_menu_panel.visible = false
+		if _chat_panel.visible and _chat_input != null:
+			_chat_input.grab_focus()
+
+func _on_playtest_chat_submitted(message: String) -> void:
+	var clean_message := message.strip_edges()
+	if clean_message.is_empty() or _chat_log == null:
+		return
+	_chat_log.append_text("\nYou: " + clean_message)
+	if _chat_input != null:
+		_chat_input.clear()
+
 func _on_joystick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -1147,48 +1299,6 @@ func _update_joystick(local_pos: Vector2) -> void:
 func _reset_joystick_knob() -> void:
 	if _joystick_knob != null and _joystick_base != null:
 		_joystick_knob.position = _joystick_base.size * 0.5 - _joystick_knob.size * 0.5
-
-func _on_joystick_gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			_joystick_touch_index = event.index
-			_update_joystick(event.position)
-		else:
-			if event.index == _joystick_touch_index:
-				_joystick_touch_index = -1
-				_move_dir = Vector2.ZERO
-				_reset_joystick_knob()
-	elif event is InputEventScreenDrag and event.index == _joystick_touch_index:
-		_update_joystick(event.position)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_joystick_mouse_down = event.pressed
-		if event.pressed:
-			_update_joystick(event.position)
-		else:
-			_move_dir = Vector2.ZERO
-			_reset_joystick_knob()
-	elif event is InputEventMouseMotion and _joystick_mouse_down:
-		_update_joystick(event.position)
-
-func _update_joystick(screen_pos: Vector2) -> void:
-	var base := _touch_pad.get_child(1) as Panel
-	if base == null:
-		return
-	var center := base.size * 0.5
-	var local_pos := screen_pos - base.global_position
-	var offset := local_pos - center
-	var radius := 48.0
-	if offset.length() > radius:
-		offset = offset.normalized() * radius
-	_move_dir = Vector2(offset.x / radius, offset.y / radius)
-	if _joystick_knob != null:
-		_joystick_knob.position = center + offset - _joystick_knob.size * 0.5
-
-func _reset_joystick_knob() -> void:
-	if _joystick_knob != null:
-		var base := _touch_pad.get_child(1) as Panel
-		if base != null:
-			_joystick_knob.position = base.size * 0.5 - _joystick_knob.size * 0.5
 
 func _on_camera_look_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -1863,6 +1973,10 @@ func _on_playtest_pressed() -> void:
 		_pause_btn.text = _tr("pause")
 	if _touch_pad != null:
 		_touch_pad.visible = is_playtesting
+	if _playtest_menu_panel != null:
+		_playtest_menu_panel.visible = false
+	if _chat_panel != null:
+		_chat_panel.visible = false
 	if is_playtesting:
 		if _left_panel != null:
 			_left_panel.visible = false
