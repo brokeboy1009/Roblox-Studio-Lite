@@ -762,6 +762,12 @@ func _build_ui_editor_panel() -> void:
 	guest_btn.pressed.connect(_on_switch_to_guest)
 	btn_row.add_child(guest_btn)
 
+	var guest_btn := Button.new()
+	guest_btn.text = "Use Guest"
+	guest_btn.custom_minimum_size = Vector2(90, 40)
+	guest_btn.pressed.connect(_on_switch_to_guest)
+	btn_row.add_child(guest_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	close_btn.pressed.connect(func():
