@@ -149,6 +149,9 @@ var _props_scroll: ScrollContainer
 var _props_vbox: VBoxContainer
 var _toolbox_scroll: ScrollContainer
 var _toolbox_vbox: VBoxContainer
+var _asset_manager_scroll: ScrollContainer
+var _asset_manager_vbox: VBoxContainer
+var _asset_category: String = "Places"
 var _script_panel: ColorRect
 var _ui_panel: ColorRect
 var _ui_canvas: Control
@@ -572,10 +575,10 @@ func _build_studio_ui() -> void:
 	dock_switch_row.add_theme_constant_override("separation", 3)
 	left_vbox.add_child(dock_switch_row)
 
-	for d_name in ["Explorer", "Properties", "Toolbox"]:
+	for d_name in ["Explorer", "Properties", "Toolbox", "Asset Manager"]:
 		var db := Button.new()
-		db.text = "Props" if d_name == "Properties" else d_name
-		db.custom_minimum_size = Vector2(66, 34)
+		db.text = "Props" if d_name == "Properties" else ("Assets" if d_name == "Asset Manager" else d_name)
+		db.custom_minimum_size = Vector2(54 if d_name == "Asset Manager" else 58, 34)
 		db.toggle_mode = true
 		db.button_pressed = (d_name == active_dock)
 		db.pressed.connect(_on_dock_selected.bind(d_name))
@@ -630,6 +633,17 @@ func _build_studio_ui() -> void:
 	_toolbox_vbox.add_theme_constant_override("separation", 6)
 	_toolbox_scroll.add_child(_toolbox_vbox)
 	_build_toolbox_items()
+
+	_asset_manager_scroll = ScrollContainer.new()
+	_asset_manager_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_asset_manager_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_asset_manager_scroll.visible = false
+	left_vbox.add_child(_asset_manager_scroll)
+	_asset_manager_vbox = VBoxContainer.new()
+	_asset_manager_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_asset_manager_vbox.add_theme_constant_override("separation", 6)
+	_asset_manager_scroll.add_child(_asset_manager_vbox)
+	_refresh_asset_manager()
 
 	_build_script_editor_panel()
 	_build_ui_editor_panel()
@@ -830,6 +844,78 @@ func _build_toolbox_items() -> void:
 		else:
 			b.pressed.connect(_load_starter_template.bind(arg))
 		_toolbox_vbox.add_child(b)
+
+func _refresh_asset_manager() -> void:
+	if _asset_manager_vbox == null:
+		return
+	for old in _asset_manager_vbox.get_children():
+		old.queue_free()
+
+	var heading := Label.new()
+	heading.text = "Asset Manager  •  Local Library"
+	_asset_manager_vbox.add_child(heading)
+
+	var note := Label.new()
+	note.text = "Local files only. Creator Store and cloud inventory are not connected."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_color_override("font_color", _theme()["muted"])
+	_asset_manager_vbox.add_child(note)
+
+	var categories := HFlowContainer.new()
+	categories.add_theme_constant_override("h_separation", 4)
+	categories.add_theme_constant_override("v_separation", 4)
+	_asset_manager_vbox.add_child(categories)
+	for category in ["Places", "Models", "Images", "Meshes", "Audio", "Fonts", "Videos"]:
+		var category_btn := Button.new()
+		category_btn.text = category
+		category_btn.toggle_mode = true
+		category_btn.button_pressed = (_asset_category == category)
+		category_btn.custom_minimum_size = Vector2(66, 30)
+		category_btn.pressed.connect(func():
+			_asset_category = category
+			_refresh_asset_manager()
+		)
+		categories.add_child(category_btn)
+
+	var section := Label.new()
+	section.text = " %s" % _asset_category
+	_asset_manager_vbox.add_child(section)
+
+	var folder_path := SAVES_DIR if _asset_category == "Places" else MODELS_DIR
+	var extension := ".json" if _asset_category == "Places" else ".rbxmx"
+	if _asset_category != "Places" and _asset_category != "Models":
+		var empty_info := Label.new()
+		empty_info.text = "No local %s importer is available yet." % _asset_category.to_lower()
+		empty_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_asset_manager_vbox.add_child(empty_info)
+		return
+
+	var dir := DirAccess.open(folder_path)
+	if dir == null:
+		var missing := Label.new()
+		missing.text = "No local %s saved yet." % _asset_category.to_lower()
+		_asset_manager_vbox.add_child(missing)
+		return
+	var found := 0
+	for file_name in dir.get_files():
+		if not file_name.to_lower().ends_with(extension):
+			continue
+		found += 1
+		var file_row := HBoxContainer.new()
+		_asset_manager_vbox.add_child(file_row)
+		var file_label := Label.new()
+		file_label.text = file_name
+		file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		file_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		file_row.add_child(file_label)
+		var type_label := Label.new()
+		type_label.text = "Local"
+		type_label.add_theme_color_override("font_color", _theme()["muted"])
+		file_row.add_child(type_label)
+	if found == 0:
+		var empty_label := Label.new()
+		empty_label.text = "No local %s found in %s." % [_asset_category.to_lower(), folder_path]
+		_asset_manager_vbox.add_child(empty_label)
 
 func _build_script_editor_panel() -> void:
 	_script_panel = ColorRect.new()
@@ -1618,6 +1704,8 @@ func _on_dock_selected(dock_name: String) -> void:
 		_props_scroll.visible = (dock_name == "Properties")
 	if _toolbox_scroll != null:
 		_toolbox_scroll.visible = (dock_name == "Toolbox")
+	if _asset_manager_scroll != null:
+		_asset_manager_scroll.visible = (dock_name == "Asset Manager")
 	_refresh_properties()
 
 func _on_playtest_pressed() -> void:
