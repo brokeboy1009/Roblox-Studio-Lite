@@ -127,6 +127,7 @@ var is_guest_profile: bool = false
 var rig_type: String = "R15"
 var current_project_name: String = "Untitled"
 var _home_overlay: ColorRect
+var _home_profile_label: Label
 var _welcome_overlay: ColorRect
 var _welcome_username_input: LineEdit
 var _welcome_status: Label
@@ -755,6 +756,12 @@ func _build_ui_editor_panel() -> void:
 	heading.text = "UI Editor  •  Screen Interface Builder"
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
+	var guest_btn := Button.new()
+	guest_btn.text = "Use Guest"
+	guest_btn.custom_minimum_size = Vector2(90, 40)
+	guest_btn.pressed.connect(_on_switch_to_guest)
+	btn_row.add_child(guest_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	close_btn.pressed.connect(func():
@@ -1859,6 +1866,26 @@ func _on_open_ai_popup() -> void:
 	if _ai_popup != null:
 		_ai_popup.visible = true
 
+func _on_switch_to_guest() -> void:
+	roblox_username = ""
+	roblox_display_name = "Guest"
+	roblox_user_id = 0
+	is_guest_profile = true
+	profile_setup_complete = true
+	avatar_head_color = Color("#F5CD30")
+	avatar_torso_color = Color("#0D69AC")
+	avatar_legs_color = Color("#4B974B")
+	if _profile_btn != null:
+		_profile_btn.text = "Guest"
+	if _home_profile_label != null:
+		_home_profile_label.text = "Guest"
+	if _player_rig != null and is_instance_valid(_player_rig):
+		_apply_avatar_colors_to_rig()
+	_save_settings()
+	if _profile_popup != null:
+		_profile_popup.visible = false
+	_append_log("Switched profile to Guest.", "info")
+
 func _on_open_profile_popup() -> void:
 	if _profile_popup != null:
 		_username_input.text = roblox_username
@@ -1869,6 +1896,11 @@ func _on_fetch_avatar_pressed() -> void:
 	if uname.is_empty():
 		_profile_status_lbl.text = "  Type a Roblox username first."
 		return
+	is_guest_profile = false
+	profile_setup_complete = true
+	roblox_username = uname
+	roblox_display_name = uname
+	_save_settings()
 	_profile_status_lbl.text = "  Looking up %s..." % uname
 	var body := JSON.stringify({"usernames": [uname], "excludeBannedUsers": true})
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
@@ -1892,8 +1924,12 @@ func _on_user_lookup_completed(result: int, response_code: int, _headers: Packed
 	roblox_user_id = int(info.get("id", 0))
 	roblox_username = str(info.get("name", ""))
 	roblox_display_name = str(info.get("displayName", roblox_username))
+	is_guest_profile = false
+	profile_setup_complete = true
 	if _profile_btn != null:
 		_profile_btn.text = roblox_display_name
+	if _home_profile_label != null:
+		_home_profile_label.text = roblox_display_name
 	_save_settings()
 	_profile_status_lbl.text = "  Found %s! Loading avatar..." % roblox_display_name
 	_append_log("Loaded profile: %s (%d)" % [roblox_display_name, roblox_user_id], "info")
@@ -1922,6 +1958,8 @@ func _on_thumb_img_completed(result: int, response_code: int, _headers: PackedSt
 			_avatar_icon.texture = ImageTexture.create_from_image(img)
 		if _profile_status_lbl != null:
 			_profile_status_lbl.text = "  Avatar loaded and cached locally!"
+		if _home_profile_label != null:
+			_home_profile_label.text = roblox_display_name
 
 func _on_avatar_colors_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
@@ -2257,6 +2295,9 @@ func _refresh_properties() -> void:
 	var target := get_node_or_null(NodePath(_selected_part_name))
 	if target == null:
 		return
+	if target is AudioStreamPlayer3D:
+		_add_sound_properties(target)
+		return
 
 	var meta: Dictionary = _part_meta.get(_selected_part_name, {"shape": "Block", "color_idx": 0, "material": "Plastic", "can_collide": true})
 	var c_info: Dictionary = PART_COLORS[int(meta.get("color_idx", 0)) % PART_COLORS.size()]
@@ -2266,7 +2307,7 @@ func _refresh_properties() -> void:
 	_add_prop_label("BrickColor: %s" % c_info["name"])
 	_add_prop_label("Material: %s" % mat_name)
 
-	if target is RigidBody3D or target is AudioStreamPlayer3D:
+	if target is RigidBody3D:
 		var rename_box := LineEdit.new()
 		rename_box.placeholder_text = "New object name..."
 		rename_box.text = target.name
@@ -2650,7 +2691,8 @@ func _restore_scene_snapshot(snap: Dictionary) -> void:
 
 	for existing_sound in get_children():
 		if existing_sound is AudioStreamPlayer3D:
-			existing_sound.queue_free()
+			remove_child(existing_sound)
+			existing_sound.free()
 	_sound_meta.clear()
 	for sound_data in snap.get("sounds", []):
 		if typeof(sound_data) != TYPE_DICTIONARY:
@@ -2831,9 +2873,9 @@ func _build_launch_screens() -> void:
 	home_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home_title.add_theme_font_size_override("font_size", 20)
 	home_header.add_child(home_title)
-	var home_profile := Label.new()
-	home_profile.text = "Guest" if is_guest_profile else roblox_display_name
-	home_header.add_child(home_profile)
+	_home_profile_label = Label.new()
+	_home_profile_label.text = "Guest" if is_guest_profile else roblox_display_name
+	home_header.add_child(_home_profile_label)
 	var home_body := HBoxContainer.new()
 	home_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	home_body.add_theme_constant_override("separation", 10)
@@ -2896,6 +2938,8 @@ func _show_startup_destination() -> void:
 		_show_home_screen()
 
 func _show_home_screen() -> void:
+	if _home_profile_label != null:
+		_home_profile_label.text = "Guest" if is_guest_profile else roblox_display_name
 	if _hud_root != null:
 		_hud_root.visible = true
 	if _welcome_overlay != null:
@@ -2963,16 +3007,20 @@ func _on_home_navigation(item: String) -> void:
 
 func _on_home_create_project(template_name: String) -> void:
 	current_project_name = template_name
+	for old_part in _spawned_parts:
+		if old_part != null and is_instance_valid(old_part):
+			old_part.queue_free()
+	_spawned_parts.clear()
+	_part_meta.clear()
 	if template_name != "Baseplate":
 		_load_starter_template(template_name)
 	else:
 		for part in _spawned_parts:
 			if part != null and is_instance_valid(part):
 				part.queue_free()
-		_spawned_parts.clear()
-		_part_meta.clear()
 		_selected_part_name = "Baseplate"
 	_save_settings()
+	save_local_project(template_name.to_lower().replace(" ", "_"))
 	_open_editor_from_home()
 	_append_log("Created project: %s." % current_project_name, "info")
 
@@ -2987,6 +3035,8 @@ func _on_home_open_project(slot: String) -> void:
 
 func _on_add_sound_pressed() -> void:
 	var sound := AudioStreamPlayer3D.new()
+	while get_node_or_null(NodePath("Sound_%d" % _sound_counter)) != null:
+		_sound_counter += 1
 	sound.name = "Sound_%d" % _sound_counter
 	_sound_counter += 1
 	sound.position = Vector3(0.0, 1.0, 0.0)
