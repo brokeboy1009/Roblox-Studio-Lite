@@ -137,6 +137,7 @@ var _look_touch_index: int = -1
 var _joystick_touch_index: int = -1
 var _look_mouse_down: bool = false
 var _joystick_mouse_down: bool = false
+var _joystick_base: Panel
 var _joystick_knob: Panel
 
 # UI Nodes
@@ -1029,69 +1030,123 @@ func _on_run_script() -> void:
 func _build_touch_controls() -> void:
 	_touch_pad = Control.new()
 	_touch_pad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# PASS allows the child joystick, look area, and jump button to receive touches.
 	_touch_pad.mouse_filter = Control.MOUSE_FILTER_PASS
 	_touch_pad.visible = false
 	_hud_root.add_child(_touch_pad)
 
-	# Drag on the right side to rotate the third-person camera.
+	# The right half remains a camera-look surface. The controls are drawn above it.
 	var look_area := Control.new()
 	look_area.anchor_left = 0.35
 	look_area.anchor_top = 0.0
 	look_area.anchor_right = 1.0
 	look_area.anchor_bottom = 1.0
-	look_area.offset_left = 0.0
-	look_area.offset_top = 0.0
-	look_area.offset_right = 0.0
-	look_area.offset_bottom = 0.0
 	look_area.mouse_filter = Control.MOUSE_FILTER_STOP
 	look_area.gui_input.connect(_on_camera_look_gui_input)
 	_touch_pad.add_child(look_area)
 
-	# Analog movement joystick.
-	var joystick_base := Panel.new()
-	joystick_base.anchor_left = 0.0
-	joystick_base.anchor_top = 1.0
-	joystick_base.anchor_right = 0.0
-	joystick_base.anchor_bottom = 1.0
-	joystick_base.offset_left = 18.0
-	joystick_base.offset_top = -168.0
-	joystick_base.offset_right = 162.0
-	joystick_base.offset_bottom = -24.0
-	joystick_base.mouse_filter = Control.MOUSE_FILTER_STOP
-	joystick_base.gui_input.connect(_on_joystick_gui_input)
+	# Roblox-inspired translucent thumbstick: outer ring and soft inner thumb.
+	_joystick_base = Panel.new()
+	_joystick_base.anchor_left = 0.0
+	_joystick_base.anchor_top = 1.0
+	_joystick_base.anchor_right = 0.0
+	_joystick_base.anchor_bottom = 1.0
+	_joystick_base.offset_left = 28.0
+	_joystick_base.offset_top = -174.0
+	_joystick_base.offset_right = 172.0
+	_joystick_base.offset_bottom = -30.0
+	_joystick_base.mouse_filter = Control.MOUSE_FILTER_STOP
+	_joystick_base.gui_input.connect(_on_joystick_gui_input)
 	var base_style := StyleBoxFlat.new()
-	base_style.bg_color = Color(0.08, 0.10, 0.14, 0.72)
-	base_style.border_color = Color(0.75, 0.82, 0.92, 0.75)
+	base_style.bg_color = Color(0.72, 0.76, 0.82, 0.16)
+	base_style.border_color = Color(0.92, 0.95, 1.0, 0.58)
 	base_style.set_border_width_all(2)
 	base_style.set_corner_radius_all(72)
-	joystick_base.add_theme_stylebox_override("panel", base_style)
-	_touch_pad.add_child(joystick_base)
+	_joystick_base.add_theme_stylebox_override("panel", base_style)
+	_touch_pad.add_child(_joystick_base)
 
 	_joystick_knob = Panel.new()
-	_joystick_knob.position = Vector2(50.0, 50.0)
-	_joystick_knob.size = Vector2(44.0, 44.0)
+	_joystick_knob.size = Vector2(64.0, 64.0)
 	_joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var knob_style := StyleBoxFlat.new()
-	knob_style.bg_color = Color(0.15, 0.58, 0.95, 0.95)
-	knob_style.set_corner_radius_all(22)
+	knob_style.bg_color = Color(0.88, 0.91, 0.96, 0.48)
+	knob_style.border_color = Color(1.0, 1.0, 1.0, 0.65)
+	knob_style.set_border_width_all(1)
+	knob_style.set_corner_radius_all(32)
 	_joystick_knob.add_theme_stylebox_override("panel", knob_style)
-	joystick_base.add_child(_joystick_knob)
+	_joystick_base.add_child(_joystick_knob)
+	_reset_joystick_knob()
 
+	# Circular jump control with the familiar upward-arrow symbol (no text label).
 	var jump_btn := Button.new()
-	jump_btn.text = "JUMP"
+	jump_btn.name = "MobileJumpButton"
+	jump_btn.text = "↑"
 	jump_btn.anchor_left = 1.0
 	jump_btn.anchor_top = 1.0
 	jump_btn.anchor_right = 1.0
 	jump_btn.anchor_bottom = 1.0
-	jump_btn.offset_left = -116.0
-	jump_btn.offset_top = -116.0
-	jump_btn.offset_right = -18.0
+	jump_btn.offset_left = -112.0
+	jump_btn.offset_top = -126.0
+	jump_btn.offset_right = -28.0
 	jump_btn.offset_bottom = -42.0
-	jump_btn.custom_minimum_size = Vector2(98.0, 74.0)
+	jump_btn.custom_minimum_size = Vector2(84.0, 84.0)
 	jump_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	jump_btn.focus_mode = Control.FOCUS_NONE
+	jump_btn.add_theme_font_size_override("font_size", 42)
+	jump_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.96))
+	jump_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	jump_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	var jump_normal := StyleBoxFlat.new()
+	jump_normal.bg_color = Color(0.68, 0.73, 0.80, 0.24)
+	jump_normal.border_color = Color(0.95, 0.97, 1.0, 0.72)
+	jump_normal.set_border_width_all(2)
+	jump_normal.set_corner_radius_all(42)
+	jump_btn.add_theme_stylebox_override("normal", jump_normal)
+	var jump_hover := jump_normal.duplicate() as StyleBoxFlat
+	jump_hover.bg_color = Color(0.78, 0.83, 0.90, 0.34)
+	jump_btn.add_theme_stylebox_override("hover", jump_hover)
+	var jump_pressed := jump_normal.duplicate() as StyleBoxFlat
+	jump_pressed.bg_color = Color(0.48, 0.57, 0.69, 0.52)
+	jump_btn.add_theme_stylebox_override("pressed", jump_pressed)
 	jump_btn.button_down.connect(func(): _jump_queued = true)
 	_touch_pad.add_child(jump_btn)
+
+func _on_joystick_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_joystick_touch_index = event.index
+			_update_joystick(event.position)
+		elif event.index == _joystick_touch_index:
+			_joystick_touch_index = -1
+			_move_dir = Vector2.ZERO
+			_reset_joystick_knob()
+	elif event is InputEventScreenDrag and event.index == _joystick_touch_index:
+		_update_joystick(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_joystick_mouse_down = event.pressed
+		if event.pressed:
+			_update_joystick(event.position)
+		else:
+			_move_dir = Vector2.ZERO
+			_reset_joystick_knob()
+	elif event is InputEventMouseMotion and _joystick_mouse_down:
+		_update_joystick(event.position)
+
+func _update_joystick(local_pos: Vector2) -> void:
+	if _joystick_base == null:
+		return
+	# gui_input positions are local to the joystick Control; don't subtract global_position.
+	var center := _joystick_base.size * 0.5
+	var offset := local_pos - center
+	var radius := maxf(1.0, (_joystick_base.size.x - _joystick_knob.size.x) * 0.5)
+	if offset.length() > radius:
+		offset = offset.normalized() * radius
+	_move_dir = Vector2(offset.x / radius, offset.y / radius)
+	if _joystick_knob != null:
+		_joystick_knob.position = center + offset - _joystick_knob.size * 0.5
+
+func _reset_joystick_knob() -> void:
+	if _joystick_knob != null and _joystick_base != null:
+		_joystick_knob.position = _joystick_base.size * 0.5 - _joystick_knob.size * 0.5
 
 func _on_joystick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
