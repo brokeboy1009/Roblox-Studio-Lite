@@ -1570,7 +1570,7 @@ func _refresh_settings_ui() -> void:
 	)
 	_settings_vbox.add_child(notif_btn)
 
- 	var rig_row := HBoxContainer.new()
+	var rig_row := HBoxContainer.new()
 	rig_row.add_theme_constant_override("separation", 6)
 	_settings_vbox.add_child(rig_row)
 	var rig_lbl := Label.new()
@@ -2101,9 +2101,9 @@ func _spawn_user_avatar_rig() -> void:
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.45
-	cap.height = 1.8
+	cap.height = 2.25
 	col.shape = cap
-	col.position = Vector3(0.0, 0.9, 0.0)
+	col.position = Vector3(0.0, 1.125, 0.0)
 	_player_rig.add_child(col)
 
 
@@ -2174,11 +2174,13 @@ func _apply_avatar_colors_to_rig() -> void:
 		if child is MeshInstance3D and child.has_meta("avatar_region"):
 			var region := str(child.get_meta("avatar_region"))
 			var color := avatar_head_color if region == "head" or region == "arms" else (avatar_torso_color if region == "torso" else avatar_legs_color)
-			var material := child.mesh.material as StandardMaterial3D if child.mesh is BoxMesh else null
+			var material: StandardMaterial3D = null
+			if child.mesh is BoxMesh:
+				material = (child.mesh as BoxMesh).material as StandardMaterial3D
 			if material != null:
 				material.albedo_color = color
 	if _player_name_tag != null:
-		_player_name_tag.text = roblox_display_name
+		_player_name_tag.text = "Guest" if is_guest_profile else roblox_display_name
 
 func _despawn_user_avatar_rig() -> void:
 	_move_dir = Vector2.ZERO
