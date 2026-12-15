@@ -122,6 +122,18 @@ var _shape_wedge: BoxShape3D
 var roblox_username: String = ""
 var roblox_display_name: String = "Tap Profile"
 var roblox_user_id: int = 0
+var profile_setup_complete: bool = false
+var is_guest_profile: bool = false
+var rig_type: String = "R15"
+var current_project_name: String = "Untitled"
+var _home_overlay: ColorRect
+var _home_profile_label: Label
+var _welcome_overlay: ColorRect
+var _welcome_username_input: LineEdit
+var _welcome_status: Label
+var _sound_file_dialog: FileDialog
+var _sound_counter: int = 1
+var _sound_meta: Dictionary = {}
 var avatar_head_color: Color = Color("#F5CD30")
 var avatar_torso_color: Color = Color("#0D69AC")
 var avatar_legs_color: Color = Color("#4B974B")
@@ -139,6 +151,10 @@ var _look_mouse_down: bool = false
 var _joystick_mouse_down: bool = false
 var _joystick_base: Panel
 var _joystick_knob: Panel
+var _playtest_menu_panel: Panel
+var _chat_panel: Panel
+var _chat_log: RichTextLabel
+var _chat_input: LineEdit
 
 # UI Nodes
 var _studio_layer: CanvasLayer
@@ -282,6 +298,7 @@ func _process(delta: float) -> void:
 				_splash_overlay = null
 			if _hud_root != null:
 				_hud_root.visible = true
+			_show_startup_destination()
 		return
 
 	if auto_save_enabled and not is_playtesting:
@@ -494,11 +511,23 @@ func _build_studio_ui() -> void:
 		tool_row.add_child(mb)
 		_tool_buttons[t_mode] = mb
 
+	var start_btn := Button.new()
+	start_btn.text = "⌂ Start"
+	start_btn.custom_minimum_size = Vector2(64, 34)
+	start_btn.pressed.connect(_show_home_screen)
+	tool_row.add_child(start_btn)
+
 	var spawn_btn := Button.new()
 	spawn_btn.text = "+Part"
 	spawn_btn.custom_minimum_size = Vector2(54, 34)
 	spawn_btn.pressed.connect(_on_spawn_part_pressed.bind("Block"))
 	tool_row.add_child(spawn_btn)
+
+	var sound_btn := Button.new()
+	sound_btn.text = "+ Sound"
+	sound_btn.custom_minimum_size = Vector2(72, 34)
+	sound_btn.pressed.connect(_on_add_sound_pressed)
+	tool_row.add_child(sound_btn)
 
 	var sphere_btn := Button.new()
 	sphere_btn.text = "+ Sphere"
@@ -703,6 +732,7 @@ func _build_studio_ui() -> void:
 	_build_settings_popup()
 	_build_ai_popup()
 	_build_ai_consent_popup()
+	_build_launch_screens()
 
 func _build_ui_editor_panel() -> void:
 	_ui_panel = ColorRect.new()
@@ -726,6 +756,18 @@ func _build_ui_editor_panel() -> void:
 	heading.text = "UI Editor  •  Screen Interface Builder"
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
+	var guest_btn := Button.new()
+	guest_btn.text = "Use Guest"
+	guest_btn.custom_minimum_size = Vector2(90, 40)
+	guest_btn.pressed.connect(_on_switch_to_guest)
+	btn_row.add_child(guest_btn)
+
+	var guest_btn := Button.new()
+	guest_btn.text = "Use Guest"
+	guest_btn.custom_minimum_size = Vector2(90, 40)
+	guest_btn.pressed.connect(_on_switch_to_guest)
+	btn_row.add_child(guest_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	close_btn.pressed.connect(func():
@@ -848,6 +890,7 @@ func _build_toolbox_items() -> void:
 		{"label": "+ Sphere Part", "action": "spawn", "arg": "Sphere"},
 		{"label": "+ Cylinder Part", "action": "spawn", "arg": "Cylinder"},
 		{"label": "+ Wedge / Ramp", "action": "spawn", "arg": "Wedge"},
+		{"label": "+ Sound Object", "action": "sound", "arg": "Sound"},
 		{"label": "+ SpawnLocation", "action": "spawn", "arg": "SpawnLocation"},
 		{"label": "Template: Obby", "action": "tpl", "arg": "Obby"},
 		{"label": "Template: Tycoon", "action": "tpl", "arg": "Tycoon"},
@@ -861,6 +904,8 @@ func _build_toolbox_items() -> void:
 		var arg: String = item["arg"]
 		if act == "spawn":
 			b.pressed.connect(_on_spawn_part_pressed.bind(arg))
+		elif act == "sound":
+			b.pressed.connect(_on_add_sound_pressed)
 		else:
 			b.pressed.connect(_load_starter_template.bind(arg))
 		_toolbox_vbox.add_child(b)
@@ -1110,6 +1155,154 @@ func _build_touch_controls() -> void:
 	jump_btn.button_down.connect(func(): _jump_queued = true)
 	_touch_pad.add_child(jump_btn)
 
+	# Roblox-style top-left playtest controls: menu first, chat beside it.
+	var menu_btn := Button.new()
+	menu_btn.name = "PlaytestMenuButton"
+	menu_btn.text = "☰"
+	menu_btn.anchor_left = 0.0
+	menu_btn.anchor_top = 0.0
+	menu_btn.anchor_right = 0.0
+	menu_btn.anchor_bottom = 0.0
+	menu_btn.offset_left = 12.0
+	menu_btn.offset_top = 12.0
+	menu_btn.offset_right = 54.0
+	menu_btn.offset_bottom = 54.0
+	menu_btn.custom_minimum_size = Vector2(42.0, 42.0)
+	menu_btn.focus_mode = Control.FOCUS_NONE
+	menu_btn.add_theme_font_size_override("font_size", 25)
+	menu_btn.pressed.connect(_toggle_playtest_menu)
+	_touch_pad.add_child(menu_btn)
+
+	var chat_btn := Button.new()
+	chat_btn.name = "PlaytestChatButton"
+	chat_btn.text = "💬"
+	chat_btn.anchor_left = 0.0
+	chat_btn.anchor_top = 0.0
+	chat_btn.anchor_right = 0.0
+	chat_btn.anchor_bottom = 0.0
+	chat_btn.offset_left = 62.0
+	chat_btn.offset_top = 12.0
+	chat_btn.offset_right = 104.0
+	chat_btn.offset_bottom = 54.0
+	chat_btn.custom_minimum_size = Vector2(42.0, 42.0)
+	chat_btn.focus_mode = Control.FOCUS_NONE
+	chat_btn.pressed.connect(_toggle_playtest_chat)
+	_touch_pad.add_child(chat_btn)
+
+	_build_playtest_menu()
+	_build_playtest_chat()
+
+func _build_playtest_menu() -> void:
+	_playtest_menu_panel = Panel.new()
+	_playtest_menu_panel.name = "PlaytestMenuPanel"
+	_playtest_menu_panel.anchor_left = 0.0
+	_playtest_menu_panel.anchor_top = 0.0
+	_playtest_menu_panel.anchor_right = 0.0
+	_playtest_menu_panel.anchor_bottom = 0.0
+	_playtest_menu_panel.offset_left = 12.0
+	_playtest_menu_panel.offset_top = 62.0
+	_playtest_menu_panel.offset_right = 252.0
+	_playtest_menu_panel.offset_bottom = 194.0
+	_playtest_menu_panel.visible = false
+	_playtest_menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_touch_pad.add_child(_playtest_menu_panel)
+
+	var menu_box := VBoxContainer.new()
+	menu_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_box.add_theme_constant_override("separation", 6)
+	menu_box.offset_left = 10.0
+	menu_box.offset_top = 8.0
+	menu_box.offset_right = -10.0
+	menu_box.offset_bottom = -8.0
+	_playtest_menu_panel.add_child(menu_box)
+
+	var menu_title := Label.new()
+	menu_title.text = "Menu"
+	menu_box.add_child(menu_title)
+
+	var resume_btn := Button.new()
+	resume_btn.text = "Resume"
+	resume_btn.custom_minimum_size = Vector2(0.0, 38.0)
+	resume_btn.pressed.connect(_toggle_playtest_menu)
+	menu_box.add_child(resume_btn)
+
+	var stop_btn := Button.new()
+	stop_btn.text = "Stop Playtest"
+	stop_btn.custom_minimum_size = Vector2(0.0, 38.0)
+	stop_btn.pressed.connect(_on_playtest_pressed)
+	menu_box.add_child(stop_btn)
+
+func _build_playtest_chat() -> void:
+	_chat_panel = Panel.new()
+	_chat_panel.name = "PlaytestChatPanel"
+	_chat_panel.anchor_left = 0.0
+	_chat_panel.anchor_top = 0.0
+	_chat_panel.anchor_right = 0.0
+	_chat_panel.anchor_bottom = 0.0
+	_chat_panel.offset_left = 12.0
+	_chat_panel.offset_top = 62.0
+	_chat_panel.offset_right = 312.0
+	_chat_panel.offset_bottom = 302.0
+	_chat_panel.visible = false
+	_chat_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_touch_pad.add_child(_chat_panel)
+
+	var chat_box := VBoxContainer.new()
+	chat_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chat_box.add_theme_constant_override("separation", 6)
+	chat_box.offset_left = 8.0
+	chat_box.offset_top = 8.0
+	chat_box.offset_right = -8.0
+	chat_box.offset_bottom = -8.0
+	_chat_panel.add_child(chat_box)
+
+	var chat_title := Label.new()
+	chat_title.text = "Chat"
+	chat_box.add_child(chat_title)
+
+	_chat_log = RichTextLabel.new()
+	_chat_log.bbcode_enabled = false
+	_chat_log.scroll_following = true
+	_chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chat_log.text = "Local playtest chat"
+	chat_box.add_child(_chat_log)
+
+	var chat_row := HBoxContainer.new()
+	chat_box.add_child(chat_row)
+
+	_chat_input = LineEdit.new()
+	_chat_input.placeholder_text = "Type a message..."
+	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_input.text_submitted.connect(_on_playtest_chat_submitted)
+	chat_row.add_child(_chat_input)
+
+	var send_btn := Button.new()
+	send_btn.text = "Send"
+	send_btn.pressed.connect(func(): _on_playtest_chat_submitted(_chat_input.text))
+	chat_row.add_child(send_btn)
+
+func _toggle_playtest_menu() -> void:
+	if _playtest_menu_panel != null:
+		_playtest_menu_panel.visible = not _playtest_menu_panel.visible
+		if _playtest_menu_panel.visible and _chat_panel != null:
+			_chat_panel.visible = false
+
+func _toggle_playtest_chat() -> void:
+	if _chat_panel != null:
+		_chat_panel.visible = not _chat_panel.visible
+		if _chat_panel.visible and _playtest_menu_panel != null:
+			_playtest_menu_panel.visible = false
+		if _chat_panel.visible and _chat_input != null:
+			_chat_input.grab_focus()
+
+func _on_playtest_chat_submitted(message: String) -> void:
+	var clean_message := message.strip_edges()
+	if clean_message.is_empty() or _chat_log == null:
+		return
+	_chat_log.append_text("\nYou: " + clean_message)
+	if _chat_input != null:
+		_chat_input.clear()
+
 func _on_joystick_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -1147,48 +1340,6 @@ func _update_joystick(local_pos: Vector2) -> void:
 func _reset_joystick_knob() -> void:
 	if _joystick_knob != null and _joystick_base != null:
 		_joystick_knob.position = _joystick_base.size * 0.5 - _joystick_knob.size * 0.5
-
-func _on_joystick_gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			_joystick_touch_index = event.index
-			_update_joystick(event.position)
-		else:
-			if event.index == _joystick_touch_index:
-				_joystick_touch_index = -1
-				_move_dir = Vector2.ZERO
-				_reset_joystick_knob()
-	elif event is InputEventScreenDrag and event.index == _joystick_touch_index:
-		_update_joystick(event.position)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_joystick_mouse_down = event.pressed
-		if event.pressed:
-			_update_joystick(event.position)
-		else:
-			_move_dir = Vector2.ZERO
-			_reset_joystick_knob()
-	elif event is InputEventMouseMotion and _joystick_mouse_down:
-		_update_joystick(event.position)
-
-func _update_joystick(screen_pos: Vector2) -> void:
-	var base := _touch_pad.get_child(1) as Panel
-	if base == null:
-		return
-	var center := base.size * 0.5
-	var local_pos := screen_pos - base.global_position
-	var offset := local_pos - center
-	var radius := 48.0
-	if offset.length() > radius:
-		offset = offset.normalized() * radius
-	_move_dir = Vector2(offset.x / radius, offset.y / radius)
-	if _joystick_knob != null:
-		_joystick_knob.position = center + offset - _joystick_knob.size * 0.5
-
-func _reset_joystick_knob() -> void:
-	if _joystick_knob != null:
-		var base := _touch_pad.get_child(1) as Panel
-		if base != null:
-			_joystick_knob.position = base.size * 0.5 - _joystick_knob.size * 0.5
 
 func _on_camera_look_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -1425,8 +1576,39 @@ func _refresh_settings_ui() -> void:
 	)
 	_settings_vbox.add_child(notif_btn)
 
+	var rig_row := HBoxContainer.new()
+	rig_row.add_theme_constant_override("separation", 6)
+	_settings_vbox.add_child(rig_row)
+	var rig_lbl := Label.new()
+	rig_lbl.text = " Avatar Rig:"
+	rig_row.add_child(rig_lbl)
+	for option in ["R15", "R6"]:
+		var rig_btn := Button.new()
+		rig_btn.text = option + (" ✓" if rig_type == option else "")
+		rig_btn.custom_minimum_size = Vector2(76, 34)
+		rig_btn.pressed.connect(func():
+			rig_type = option
+			_save_settings()
+			_refresh_settings_ui()
+			_append_log("Avatar rig set to %s." % rig_type, "info")
+		)
+		rig_row.add_child(rig_btn)
+	var profile_row := HBoxContainer.new()
+	profile_row.add_theme_constant_override("separation", 6)
+	_settings_vbox.add_child(profile_row)
+	var profile_lbl := Label.new()
+	profile_lbl.text = " Profile: %s" % ("Guest" if is_guest_profile else roblox_display_name)
+	profile_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_row.add_child(profile_lbl)
+	var change_profile_btn := Button.new()
+	change_profile_btn.text = "Change"
+	change_profile_btn.pressed.connect(func():
+		_settings_popup.visible = false
+		_on_open_profile_popup()
+	)
+	profile_row.add_child(change_profile_btn)
 	var info_lines := [
-		" Account & Open Cloud: Get API keys at https://create.roblox.com/dashboard/credentials. Arbitrary Godot scenes cannot directly publish as Roblox experiences; Studio Lite cannot spoof Roblox Studio presence.",
+		" Account: Public username lookup only. No Roblox password or session is requested. Publishing to Roblox is not provided by this editor.",
 		" Privacy & Storage: Projects stay local in user://saves and user://models. Keys are stored separately in user:// and never logged.",
 		" Editor & Performance: Godot 4.3 gl_compatibility, arm64-v8a, 3D scale 0.65, <1 GB RAM/storage target.",
 		" About: Studio Lite %s — Independent mobile editor. Not official Roblox software." % APP_VERSION,
@@ -1690,6 +1872,26 @@ func _on_open_ai_popup() -> void:
 	if _ai_popup != null:
 		_ai_popup.visible = true
 
+func _on_switch_to_guest() -> void:
+	roblox_username = ""
+	roblox_display_name = "Guest"
+	roblox_user_id = 0
+	is_guest_profile = true
+	profile_setup_complete = true
+	avatar_head_color = Color("#F5CD30")
+	avatar_torso_color = Color("#0D69AC")
+	avatar_legs_color = Color("#4B974B")
+	if _profile_btn != null:
+		_profile_btn.text = "Guest"
+	if _home_profile_label != null:
+		_home_profile_label.text = "Guest"
+	if _player_rig != null and is_instance_valid(_player_rig):
+		_apply_avatar_colors_to_rig()
+	_save_settings()
+	if _profile_popup != null:
+		_profile_popup.visible = false
+	_append_log("Switched profile to Guest.", "info")
+
 func _on_open_profile_popup() -> void:
 	if _profile_popup != null:
 		_username_input.text = roblox_username
@@ -1700,6 +1902,11 @@ func _on_fetch_avatar_pressed() -> void:
 	if uname.is_empty():
 		_profile_status_lbl.text = "  Type a Roblox username first."
 		return
+	is_guest_profile = false
+	profile_setup_complete = true
+	roblox_username = uname
+	roblox_display_name = uname
+	_save_settings()
 	_profile_status_lbl.text = "  Looking up %s..." % uname
 	var body := JSON.stringify({"usernames": [uname], "excludeBannedUsers": true})
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
@@ -1723,8 +1930,12 @@ func _on_user_lookup_completed(result: int, response_code: int, _headers: Packed
 	roblox_user_id = int(info.get("id", 0))
 	roblox_username = str(info.get("name", ""))
 	roblox_display_name = str(info.get("displayName", roblox_username))
+	is_guest_profile = false
+	profile_setup_complete = true
 	if _profile_btn != null:
 		_profile_btn.text = roblox_display_name
+	if _home_profile_label != null:
+		_home_profile_label.text = roblox_display_name
 	_save_settings()
 	_profile_status_lbl.text = "  Found %s! Loading avatar..." % roblox_display_name
 	_append_log("Loaded profile: %s (%d)" % [roblox_display_name, roblox_user_id], "info")
@@ -1753,6 +1964,8 @@ func _on_thumb_img_completed(result: int, response_code: int, _headers: PackedSt
 			_avatar_icon.texture = ImageTexture.create_from_image(img)
 		if _profile_status_lbl != null:
 			_profile_status_lbl.text = "  Avatar loaded and cached locally!"
+		if _home_profile_label != null:
+			_home_profile_label.text = roblox_display_name
 
 func _on_avatar_colors_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
@@ -1863,6 +2076,10 @@ func _on_playtest_pressed() -> void:
 		_pause_btn.text = _tr("pause")
 	if _touch_pad != null:
 		_touch_pad.visible = is_playtesting
+	if _playtest_menu_panel != null:
+		_playtest_menu_panel.visible = false
+	if _chat_panel != null:
+		_chat_panel.visible = false
 	if is_playtesting:
 		if _left_panel != null:
 			_left_panel.visible = false
@@ -1870,7 +2087,7 @@ func _on_playtest_pressed() -> void:
 		if _script_panel != null:
 			_script_panel.visible = false
 		_spawn_user_avatar_rig()
-		_append_log("Playtest started with your avatar.", "info")
+		_append_log("Playtest started with %s (%s)." % [roblox_display_name, rig_type], "info")
 	else:
 		_despawn_user_avatar_rig()
 		var cam := get_node_or_null("Camera3D") as Camera3D
@@ -1890,14 +2107,35 @@ func _spawn_user_avatar_rig() -> void:
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.45
-	cap.height = 1.8
+	cap.height = 2.25
 	col.shape = cap
-	col.position = Vector3(0.0, 0.9, 0.0)
+	col.position = Vector3(0.0, 1.125, 0.0)
 	_player_rig.add_child(col)
 
-	_add_body_box("Legs", Vector3(0.85, 0.75, 0.45), Vector3(0.0, 0.375, 0.0), avatar_legs_color)
-	_add_body_box("Torso", Vector3(0.95, 0.85, 0.5), Vector3(0.0, 1.175, 0.0), avatar_torso_color)
-	_add_body_box("Head", Vector3(0.55, 0.55, 0.55), Vector3(0.0, 1.9, 0.0), avatar_head_color)
+
+	if rig_type == "R6":
+		_add_avatar_segment("Head", Vector3(0.55, 0.55, 0.55), Vector3(0.0, 1.9, 0.0), avatar_head_color, "head")
+		_add_avatar_segment("Torso", Vector3(0.9, 1.0, 0.48), Vector3(0.0, 1.1, 0.0), avatar_torso_color, "torso")
+		_add_avatar_segment("Left Arm", Vector3(0.38, 1.0, 0.42), Vector3(-0.64, 1.1, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("Right Arm", Vector3(0.38, 1.0, 0.42), Vector3(0.64, 1.1, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("Left Leg", Vector3(0.42, 0.9, 0.44), Vector3(-0.23, 0.45, 0.0), avatar_legs_color, "legs")
+		_add_avatar_segment("Right Leg", Vector3(0.42, 0.9, 0.44), Vector3(0.23, 0.45, 0.0), avatar_legs_color, "legs")
+	else:
+		_add_avatar_segment("Head", Vector3(0.55, 0.55, 0.55), Vector3(0.0, 2.05, 0.0), avatar_head_color, "head")
+		_add_avatar_segment("UpperTorso", Vector3(0.88, 0.62, 0.46), Vector3(0.0, 1.42, 0.0), avatar_torso_color, "torso")
+		_add_avatar_segment("LowerTorso", Vector3(0.78, 0.38, 0.42), Vector3(0.0, 0.92, 0.0), avatar_torso_color, "torso")
+		_add_avatar_segment("LeftUpperArm", Vector3(0.34, 0.55, 0.38), Vector3(-0.58, 1.47, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("LeftLowerArm", Vector3(0.3, 0.48, 0.34), Vector3(-0.58, 0.96, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("LeftHand", Vector3(0.3, 0.24, 0.34), Vector3(-0.58, 0.6, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("RightUpperArm", Vector3(0.34, 0.55, 0.38), Vector3(0.58, 1.47, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("RightLowerArm", Vector3(0.3, 0.48, 0.34), Vector3(0.58, 0.96, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("RightHand", Vector3(0.3, 0.24, 0.34), Vector3(0.58, 0.6, 0.0), avatar_head_color, "arms")
+		_add_avatar_segment("LeftUpperLeg", Vector3(0.36, 0.48, 0.4), Vector3(-0.22, 0.57, 0.0), avatar_legs_color, "legs")
+		_add_avatar_segment("LeftLowerLeg", Vector3(0.34, 0.48, 0.38), Vector3(-0.22, 0.12, 0.0), avatar_legs_color, "legs")
+		_add_avatar_segment("LeftFoot", Vector3(0.36, 0.18, 0.55), Vector3(-0.22, -0.2, -0.07), avatar_legs_color, "legs")
+		_add_avatar_segment("RightUpperLeg", Vector3(0.36, 0.48, 0.4), Vector3(0.22, 0.57, 0.0), avatar_legs_color, "legs")
+		_add_avatar_segment("RightLowerLeg", Vector3(0.34, 0.48, 0.38), Vector3(0.22, 0.12, 0.0), avatar_legs_color, "legs")
+		_add_avatar_segment("RightFoot", Vector3(0.36, 0.18, 0.55), Vector3(0.22, -0.2, -0.07), avatar_legs_color, "legs")
 
 	_player_name_tag = Label3D.new()
 	_player_name_tag.text = roblox_display_name if roblox_user_id > 0 else "Set Username in Top-Right"
@@ -1921,20 +2159,34 @@ func _add_body_box(part_name: String, box_size: Vector3, local_pos: Vector3, tin
 	mi.position = local_pos
 	_player_rig.add_child(mi)
 
+func _add_avatar_segment(part_name: String, box_size: Vector3, local_pos: Vector3, tint: Color, region: String) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = part_name
+	var bm := BoxMesh.new()
+	bm.size = box_size
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = local_pos
+	mi.set_meta("avatar_region", region)
+	_player_rig.add_child(mi)
+
 func _apply_avatar_colors_to_rig() -> void:
 	if _player_rig == null:
 		return
-	var head := _player_rig.get_node_or_null("Head") as MeshInstance3D
-	if head != null and head.mesh is BoxMesh:
-		(head.mesh.material as StandardMaterial3D).albedo_color = avatar_head_color
-	var torso := _player_rig.get_node_or_null("Torso") as MeshInstance3D
-	if torso != null and torso.mesh is BoxMesh:
-		(torso.mesh.material as StandardMaterial3D).albedo_color = avatar_torso_color
-	var legs := _player_rig.get_node_or_null("Legs") as MeshInstance3D
-	if legs != null and legs.mesh is BoxMesh:
-		(legs.mesh.material as StandardMaterial3D).albedo_color = avatar_legs_color
+	for child in _player_rig.get_children():
+		if child is MeshInstance3D and child.has_meta("avatar_region"):
+			var region := str(child.get_meta("avatar_region"))
+			var color := avatar_head_color if region == "head" or region == "arms" else (avatar_torso_color if region == "torso" else avatar_legs_color)
+			var material: StandardMaterial3D = null
+			if child.mesh is BoxMesh:
+				material = (child.mesh as BoxMesh).material as StandardMaterial3D
+			if material != null:
+				material.albedo_color = color
 	if _player_name_tag != null:
-		_player_name_tag.text = roblox_display_name
+		_player_name_tag.text = "Guest" if is_guest_profile else roblox_display_name
 
 func _despawn_user_avatar_rig() -> void:
 	_move_dir = Vector2.ZERO
@@ -1972,7 +2224,7 @@ func _refresh_explorer() -> void:
 		filter = _explorer_search.text.strip_edges().to_lower()
 
 	for child in get_children():
-		if child is StaticBody3D or child is RigidBody3D:
+		if child is StaticBody3D or child is RigidBody3D or child is AudioStreamPlayer3D:
 			if not filter.is_empty() and not child.name.to_lower().contains(filter):
 				continue
 			_add_mobile_explorer_card(child)
@@ -1984,7 +2236,7 @@ func _add_mobile_explorer_card(node_obj: Node) -> void:
 	_explorer_vbox.add_child(row)
 
 	var is_selected := (node_obj.name == _selected_part_name)
-	var icon_tag := "[P]" if node_obj is RigidBody3D else "[B]"
+	var icon_tag := "[S]" if node_obj is AudioStreamPlayer3D else ("[P]" if node_obj is RigidBody3D else "[B]")
 
 	var select_btn := Button.new()
 	select_btn.text = "%s %s" % [icon_tag, node_obj.name]
@@ -1996,7 +2248,7 @@ func _add_mobile_explorer_card(node_obj: Node) -> void:
 	select_btn.pressed.connect(_on_select_explorer_node.bind(node_obj.name))
 	row.add_child(select_btn)
 
-	if node_obj is RigidBody3D:
+	if node_obj is RigidBody3D or node_obj is AudioStreamPlayer3D:
 		var del_btn := Button.new()
 		del_btn.text = "Del"
 		del_btn.custom_minimum_size = Vector2(44, 40)
@@ -2024,7 +2276,15 @@ func _on_confirm_delete_yes() -> void:
 	var node_name := _pending_delete_name
 	_pending_delete_name = ""
 	var target := get_node_or_null(NodePath(node_name))
-	if target is RigidBody3D:
+	if target is AudioStreamPlayer3D:
+		_push_undo("delete_sound")
+		_sound_meta.erase(node_name)
+		target.queue_free()
+		if _selected_part_name == node_name:
+			_selected_part_name = "Baseplate"
+		call_deferred("_refresh_explorer")
+		_append_log("Deleted sound %s." % node_name, "info")
+	elif target is RigidBody3D:
 		_push_undo("delete_part")
 		_spawned_parts.erase(target)
 		_part_meta.erase(node_name)
@@ -2042,6 +2302,9 @@ func _refresh_properties() -> void:
 
 	var target := get_node_or_null(NodePath(_selected_part_name))
 	if target == null:
+		return
+	if target is AudioStreamPlayer3D:
+		_add_sound_properties(target)
 		return
 
 	var meta: Dictionary = _part_meta.get(_selected_part_name, {"shape": "Block", "color_idx": 0, "material": "Plastic", "can_collide": true})
@@ -2091,7 +2354,9 @@ func _refresh_properties() -> void:
 	mat_btn.pressed.connect(_on_cycle_material_pressed)
 	_props_vbox.add_child(mat_btn)
 
-	if target is RigidBody3D:
+	if target is AudioStreamPlayer3D:
+		_add_sound_properties(target)
+	elif target is RigidBody3D:
 		var anc_btn := Button.new()
 		anc_btn.text = "Anchored: %s" % str(target.freeze)
 		anc_btn.custom_minimum_size = Vector2(0, 34)
@@ -2371,7 +2636,12 @@ func _capture_scene_snapshot() -> Dictionary:
 				"rot": [child.rotation_degrees.x, child.rotation_degrees.y, child.rotation_degrees.z],
 				"script": str(meta.get("script", "")),
 			})
-	return {"selected": _selected_part_name, "parts": parts_arr}
+	var sounds_arr: Array = []
+	for sound_node in get_children():
+		if sound_node is AudioStreamPlayer3D:
+			var sound_data: Dictionary = _sound_meta.get(sound_node.name, {})
+			sounds_arr.append({"name": sound_node.name, "path": str(sound_data.get("path", "")), "looped": bool(sound_data.get("looped", false)), "volume_db": sound_node.volume_db, "pitch_scale": sound_node.pitch_scale, "max_distance": sound_node.max_distance, "pos": [sound_node.position.x, sound_node.position.y, sound_node.position.z]})
+	return {"selected": _selected_part_name, "parts": parts_arr, "sounds": sounds_arr}
 
 func _restore_scene_snapshot(snap: Dictionary) -> void:
 	for p in _spawned_parts:
@@ -2427,6 +2697,27 @@ func _restore_scene_snapshot(snap: Dictionary) -> void:
 		}
 		_apply_part_appearance(part.name, c_idx, m_name)
 
+	for existing_sound in get_children():
+		if existing_sound is AudioStreamPlayer3D:
+			remove_child(existing_sound)
+			existing_sound.free()
+	_sound_meta.clear()
+	for sound_data in snap.get("sounds", []):
+		if typeof(sound_data) != TYPE_DICTIONARY:
+			continue
+		var sound_node := AudioStreamPlayer3D.new()
+		sound_node.name = str(sound_data.get("name", "Sound"))
+		var sound_pos: Array = sound_data.get("pos", [0.0, 1.0, 0.0])
+		sound_node.position = Vector3(float(sound_pos[0]), float(sound_pos[1]), float(sound_pos[2]))
+		sound_node.volume_db = float(sound_data.get("volume_db", 0.0))
+		sound_node.pitch_scale = float(sound_data.get("pitch_scale", 1.0))
+		sound_node.max_distance = float(sound_data.get("max_distance", 30.0))
+		sound_node.finished.connect(_on_sound_finished.bind(sound_node))
+		add_child(sound_node)
+		_sound_meta[sound_node.name] = {"path": str(sound_data.get("path", "")), "looped": bool(sound_data.get("looped", false))}
+		var saved_audio_path := str(sound_data.get("path", ""))
+		if not saved_audio_path.is_empty():
+			_load_audio_into_player(sound_node, saved_audio_path)
 	_selected_part_name = str(snap.get("selected", "PhysicsPart"))
 	if get_node_or_null(NodePath(_selected_part_name)) == null:
 		_selected_part_name = "Baseplate"
@@ -2529,6 +2820,332 @@ func _ensure_local_dirs() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVES_DIR))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MODELS_DIR))
 
+
+func _build_launch_screens() -> void:
+	_welcome_overlay = ColorRect.new()
+	_welcome_overlay.name = "FirstLaunchSetup"
+	_welcome_overlay.color = THEME_BLACK["bg"]
+	_welcome_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_welcome_overlay.visible = false
+	_hud_root.add_child(_welcome_overlay)
+	var welcome_center := CenterContainer.new()
+	welcome_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_welcome_overlay.add_child(welcome_center)
+	var welcome_card := PanelContainer.new()
+	welcome_card.custom_minimum_size = Vector2(300, 0)
+	welcome_center.add_child(welcome_card)
+	var welcome_box := VBoxContainer.new()
+	welcome_box.add_theme_constant_override("separation", 10)
+	welcome_card.add_child(welcome_box)
+	var welcome_title := Label.new()
+	welcome_title.text = "Welcome to Studio Lite"
+	welcome_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	welcome_title.add_theme_font_size_override("font_size", 22)
+	welcome_box.add_child(welcome_title)
+	var welcome_hint := Label.new()
+	welcome_hint.text = "Enter a Roblox username or continue as Guest. No password is needed."
+	welcome_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	welcome_box.add_child(welcome_hint)
+	_welcome_username_input = LineEdit.new()
+	_welcome_username_input.placeholder_text = "Roblox username"
+	welcome_box.add_child(_welcome_username_input)
+	_welcome_status = Label.new()
+	_welcome_status.text = "R15 is the default rig. You can switch to R6 in Settings."
+	_welcome_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	welcome_box.add_child(_welcome_status)
+	var continue_btn := Button.new()
+	continue_btn.text = "Continue with Username"
+	continue_btn.custom_minimum_size = Vector2(0, 42)
+	continue_btn.pressed.connect(_on_first_launch_username)
+	welcome_box.add_child(continue_btn)
+	var guest_btn := Button.new()
+	guest_btn.text = "Continue as Guest"
+	guest_btn.custom_minimum_size = Vector2(0, 42)
+	guest_btn.pressed.connect(_on_first_launch_guest)
+	welcome_box.add_child(guest_btn)
+
+	_home_overlay = ColorRect.new()
+	_home_overlay.name = "StudioLiteHome"
+	_home_overlay.color = THEME_BLACK["bg"]
+	_home_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home_overlay.visible = false
+	_hud_root.add_child(_home_overlay)
+	var home_root := VBoxContainer.new()
+	home_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home_root.add_theme_constant_override("separation", 8)
+	_home_overlay.add_child(home_root)
+	var home_header := HBoxContainer.new()
+	home_root.add_child(home_header)
+	var home_title := Label.new()
+	home_title.text = "STUDIO LITE  /  HOME"
+	home_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_title.add_theme_font_size_override("font_size", 20)
+	home_header.add_child(home_title)
+	_home_profile_label = Label.new()
+	_home_profile_label.text = "Guest" if is_guest_profile else roblox_display_name
+	home_header.add_child(_home_profile_label)
+	var home_body := HBoxContainer.new()
+	home_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	home_body.add_theme_constant_override("separation", 10)
+	home_root.add_child(home_body)
+	var sidebar := VBoxContainer.new()
+	sidebar.custom_minimum_size = Vector2(132, 0)
+	sidebar.add_theme_constant_override("separation", 6)
+	home_body.add_child(sidebar)
+	for item in ["Home", "New Project", "Open Project", "Templates", "Settings"]:
+		var nav := Button.new()
+		nav.text = item
+		nav.custom_minimum_size = Vector2(0, 42)
+		nav.pressed.connect(_on_home_navigation.bind(item))
+		sidebar.add_child(nav)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 8)
+	home_body.add_child(content)
+	var welcome_line := Label.new()
+	welcome_line.text = "Create something new or continue a recent project."
+	welcome_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(welcome_line)
+	var create_row := HBoxContainer.new()
+	content.add_child(create_row)
+	for template_name in ["Baseplate", "Obby", "Tycoon", "Simulator"]:
+		var template_btn := Button.new()
+		template_btn.text = "New " + template_name
+		template_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		template_btn.custom_minimum_size = Vector2(0, 44)
+		template_btn.pressed.connect(_on_home_create_project.bind(template_name))
+		create_row.add_child(template_btn)
+	var recent_title := Label.new()
+	recent_title.text = "Recent Projects"
+	recent_title.add_theme_font_size_override("font_size", 17)
+	content.add_child(recent_title)
+	var recent_scroll := ScrollContainer.new()
+	recent_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(recent_scroll)
+	var recent_list := VBoxContainer.new()
+	recent_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	recent_scroll.add_child(recent_list)
+	for slot in ["manual_save", "autosave", "obby", "tycoon", "simulator", "baseplate"]:
+		var recent_btn := Button.new()
+		recent_btn.text = "Open  •  " + slot
+		recent_btn.custom_minimum_size = Vector2(0, 38)
+		recent_btn.pressed.connect(_on_home_open_project.bind(slot))
+		recent_list.add_child(recent_btn)
+	var home_footer := Label.new()
+	home_footer.text = "Independent mobile editor • Projects are stored locally on this device."
+	home_footer.add_theme_color_override("font_color", THEME_BLACK["muted"])
+	home_root.add_child(home_footer)
+
+func _show_startup_destination() -> void:
+	if not profile_setup_complete:
+		_welcome_overlay.visible = true
+		_home_overlay.visible = false
+		_hud_root.visible = true
+	else:
+		_show_home_screen()
+
+func _show_home_screen() -> void:
+	if _home_profile_label != null:
+		_home_profile_label.text = "Guest" if is_guest_profile else roblox_display_name
+	if _hud_root != null:
+		_hud_root.visible = true
+	if _welcome_overlay != null:
+		_welcome_overlay.visible = false
+	if _home_overlay != null:
+		_home_overlay.visible = true
+
+func _open_editor_from_home() -> void:
+	if _home_overlay != null:
+		_home_overlay.visible = false
+	if _welcome_overlay != null:
+		_welcome_overlay.visible = false
+	if _hud_root != null:
+		_hud_root.visible = true
+	_refresh_explorer()
+	_apply_theme()
+
+func _on_first_launch_username() -> void:
+	var username := _welcome_username_input.text.strip_edges()
+	if username.is_empty():
+		_welcome_status.text = "Please enter a username, or choose Guest."
+		return
+	roblox_username = username
+	roblox_display_name = username
+	roblox_user_id = 0
+	is_guest_profile = false
+	profile_setup_complete = true
+	_save_settings()
+	_show_home_screen()
+	if _username_input != null:
+		_username_input.text = username
+	var request_body := JSON.stringify({"usernames": [username], "excludeBannedUsers": true})
+	var request_headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	var request_error := _http_user.request("https://users.roblox.com/v1/usernames/users", request_headers, HTTPClient.METHOD_POST, request_body)
+	if request_error != OK:
+		_append_log("Profile lookup unavailable. Username is saved locally.", "warn")
+
+func _on_first_launch_guest() -> void:
+	roblox_username = ""
+	roblox_display_name = "Guest"
+	roblox_user_id = 0
+	is_guest_profile = true
+	profile_setup_complete = true
+	rig_type = "R15"
+	avatar_head_color = Color("#F5CD30")
+	avatar_torso_color = Color("#0D69AC")
+	avatar_legs_color = Color("#4B974B")
+	_save_settings()
+	_show_home_screen()
+	_append_log("Continuing as Guest with the classic noob colors.", "info")
+
+func _on_home_navigation(item: String) -> void:
+	match item:
+		"New Project":
+			_on_home_create_project("Baseplate")
+		"Open Project":
+			_on_home_open_project("manual_save")
+		"Templates":
+			_on_home_create_project("Obby")
+		"Settings":
+			_home_overlay.visible = false
+			_on_open_settings_popup()
+		_:
+			_show_home_screen()
+
+func _on_home_create_project(template_name: String) -> void:
+	current_project_name = template_name
+	for old_part in _spawned_parts:
+		if old_part != null and is_instance_valid(old_part):
+			old_part.queue_free()
+	_spawned_parts.clear()
+	_part_meta.clear()
+	if template_name != "Baseplate":
+		_load_starter_template(template_name)
+	else:
+		for part in _spawned_parts:
+			if part != null and is_instance_valid(part):
+				part.queue_free()
+		_selected_part_name = "Baseplate"
+	_save_settings()
+	save_local_project(template_name.to_lower().replace(" ", "_"))
+	_open_editor_from_home()
+	_append_log("Created project: %s." % current_project_name, "info")
+
+func _on_home_open_project(slot: String) -> void:
+	if load_local_project(slot):
+		current_project_name = slot
+		_save_settings()
+		_open_editor_from_home()
+		_append_log("Opened project: %s." % slot, "info")
+	else:
+		_append_log("No saved project named '%s' yet." % slot, "warn")
+
+func _on_add_sound_pressed() -> void:
+	var sound := AudioStreamPlayer3D.new()
+	while get_node_or_null(NodePath("Sound_%d" % _sound_counter)) != null:
+		_sound_counter += 1
+	sound.name = "Sound_%d" % _sound_counter
+	_sound_counter += 1
+	sound.position = Vector3(0.0, 1.0, 0.0)
+	sound.volume_db = 0.0
+	sound.pitch_scale = 1.0
+	sound.max_distance = 30.0
+	sound.finished.connect(_on_sound_finished.bind(sound))
+	add_child(sound)
+	_sound_meta[sound.name] = {"path": "", "looped": false}
+	_selected_part_name = sound.name
+	_refresh_explorer()
+	_append_log("Inserted Sound object. Import an audio file to preview it.", "info")
+	_open_sound_file_picker()
+
+func _open_sound_file_picker() -> void:
+	if _sound_file_dialog == null:
+		_sound_file_dialog = FileDialog.new()
+		_sound_file_dialog.title = "Import Sound"
+		_sound_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_sound_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_sound_file_dialog.filters = PackedStringArray(["*.wav ; WAV Audio", "*.ogg ; Ogg Vorbis Audio"])
+		_sound_file_dialog.file_selected.connect(_on_sound_file_selected)
+		_hud_root.add_child(_sound_file_dialog)
+	_sound_file_dialog.popup_centered_ratio(0.85)
+
+func _on_sound_file_selected(path: String) -> void:
+	var target := get_node_or_null(NodePath(_selected_part_name)) as AudioStreamPlayer3D
+	if target == null:
+		return
+	_load_audio_into_player(target, path)
+	if target.stream == null:
+		_append_log("Could not load this audio file. Try WAV or OGG.", "err")
+		return
+	_sound_meta[target.name]["path"] = path
+	_append_log("Imported audio for %s." % target.name, "info")
+	_refresh_properties()
+
+func _load_audio_into_player(target: AudioStreamPlayer3D, path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var extension := path.get_extension().to_lower()
+	if extension == "wav":
+		target.stream = AudioStreamWAV.load_from_file(path)
+	elif extension == "ogg":
+		target.stream = AudioStreamOggVorbis.load_from_file(path)
+
+func _on_sound_finished(target: AudioStreamPlayer3D) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	if bool(_sound_meta.get(target.name, {}).get("looped", false)) and target.stream != null:
+		target.play()
+
+func _add_sound_properties(target: AudioStreamPlayer3D) -> void:
+	_add_prop_label("Sound Properties")
+	_add_prop_label("Name: %s" % target.name)
+	_add_prop_label("Audio: %s" % ("Loaded" if target.stream != null else "No audio imported"))
+	var volume_spin := SpinBox.new()
+	volume_spin.min_value = -40.0
+	volume_spin.max_value = 12.0
+	volume_spin.step = 1.0
+	volume_spin.value = target.volume_db
+	volume_spin.prefix = "Volume dB: "
+	volume_spin.value_changed.connect(func(value: float): target.volume_db = value)
+	_props_vbox.add_child(volume_spin)
+	var pitch_spin := SpinBox.new()
+	pitch_spin.min_value = 0.25
+	pitch_spin.max_value = 4.0
+	pitch_spin.step = 0.05
+	pitch_spin.value = target.pitch_scale
+	pitch_spin.prefix = "Pitch: "
+	pitch_spin.value_changed.connect(func(value: float): target.pitch_scale = value)
+	_props_vbox.add_child(pitch_spin)
+	var distance_spin := SpinBox.new()
+	distance_spin.min_value = 1.0
+	distance_spin.max_value = 200.0
+	distance_spin.step = 1.0
+	distance_spin.value = target.max_distance
+	distance_spin.prefix = "Max Distance: "
+	distance_spin.value_changed.connect(func(value: float): target.max_distance = value)
+	_props_vbox.add_child(distance_spin)
+	var loop_btn := Button.new()
+	loop_btn.text = "Looped: %s" % str(bool(_sound_meta.get(target.name, {}).get("looped", false)))
+	loop_btn.pressed.connect(func():
+		_sound_meta[target.name]["looped"] = not bool(_sound_meta[target.name].get("looped", false))
+		loop_btn.text = "Looped: %s" % str(bool(_sound_meta[target.name]["looped"]))
+	)
+	_props_vbox.add_child(loop_btn)
+	var import_btn := Button.new()
+	import_btn.text = "Import / Replace Audio"
+	import_btn.pressed.connect(_open_sound_file_picker)
+	_props_vbox.add_child(import_btn)
+	var preview_btn := Button.new()
+	preview_btn.text = "Preview Sound"
+	preview_btn.disabled = target.stream == null
+	preview_btn.pressed.connect(func(): target.play())
+	_props_vbox.add_child(preview_btn)
+	var stop_btn := Button.new()
+	stop_btn.text = "Stop Sound"
+	stop_btn.pressed.connect(func(): target.stop())
+	_props_vbox.add_child(stop_btn)
+
 func _load_settings() -> void:
 	if not FileAccess.file_exists(SETTINGS_PATH):
 		_save_settings()
@@ -2549,6 +3166,10 @@ func _load_settings() -> void:
 		roblox_username = str(parsed.get("roblox_username", ""))
 		roblox_display_name = str(parsed.get("roblox_display_name", "Tap Profile"))
 		roblox_user_id = int(parsed.get("roblox_user_id", 0))
+		profile_setup_complete = bool(parsed.get("profile_setup_complete", not str(parsed.get("roblox_username", "")).is_empty()))
+		is_guest_profile = bool(parsed.get("is_guest_profile", false))
+		rig_type = "R6" if str(parsed.get("rig_type", "R15")) == "R6" else "R15"
+		current_project_name = str(parsed.get("current_project_name", "Untitled"))
 		avatar_head_color = Color.from_string(str(parsed.get("avatar_head_color", "#F5CD30")), avatar_head_color)
 		avatar_torso_color = Color.from_string(str(parsed.get("avatar_torso_color", "#0D69AC")), avatar_torso_color)
 		avatar_legs_color = Color.from_string(str(parsed.get("avatar_legs_color", "#4B974B")), avatar_legs_color)
@@ -2569,6 +3190,10 @@ func _save_settings() -> void:
 		"roblox_username": roblox_username,
 		"roblox_display_name": roblox_display_name,
 		"roblox_user_id": roblox_user_id,
+		"profile_setup_complete": profile_setup_complete,
+		"is_guest_profile": is_guest_profile,
+		"rig_type": rig_type,
+		"current_project_name": current_project_name,
 		"avatar_head_color": "#" + avatar_head_color.to_html(false),
 		"avatar_torso_color": "#" + avatar_torso_color.to_html(false),
 		"avatar_legs_color": "#" + avatar_legs_color.to_html(false),
@@ -2600,6 +3225,7 @@ func save_local_project(slot_name: String = "manual_save") -> bool:
 		"timestamp_unix": Time.get_unix_time_from_system(),
 		"selected": snap.get("selected", "PhysicsPart"),
 		"parts": snap.get("parts", []),
+		"sounds": snap.get("sounds", []),
 	}
 	var file := FileAccess.open(target_path, FileAccess.WRITE)
 	if file == null:
