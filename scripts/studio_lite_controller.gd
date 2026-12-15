@@ -150,6 +150,9 @@ var _props_vbox: VBoxContainer
 var _toolbox_scroll: ScrollContainer
 var _toolbox_vbox: VBoxContainer
 var _script_panel: ColorRect
+var _ui_panel: ColorRect
+var _ui_canvas: Control
+var _ui_element_count: int = 0
 var _script_edit: CodeEdit
 var _output_box: RichTextLabel
 var _playtest_btn: Button
@@ -376,9 +379,9 @@ func _build_studio_ui() -> void:
 	badge.add_theme_color_override("font_color", THEME_BLACK["accent"])
 	tab_row.add_child(badge)
 
-	for tab_name in ["Home", "Model", "Avatar", "Test", "View", "Plugins", "Script"]:
+	for tab_name in ["Home", "Model", "Avatar", "UI", "Test", "View", "Plugins", "Script"]:
 		var tb := Button.new()
-		var tab_labels := {"Home": "⌂ Home", "Model": "▦ Model", "Avatar": "◉ Avatar", "Test": "▶ Test", "View": "▤ View", "Plugins": "◇ Plugins", "Script": "{} Script"}
+		var tab_labels := {"Home": "⌂ Home", "Model": "▦ Model", "Avatar": "◉ Avatar", "UI": "▣ UI", "Test": "▶ Test", "View": "▤ View", "Plugins": "◇ Plugins", "Script": "{} Script"}
 		tb.text = str(tab_labels.get(tab_name, tab_name))
 		tb.custom_minimum_size = Vector2(68, 30)
 		tb.toggle_mode = true
@@ -516,6 +519,30 @@ func _build_studio_ui() -> void:
 	_load_btn.pressed.connect(_on_load_pressed)
 	tool_row.add_child(_load_btn)
 
+	var color_quick_btn := Button.new()
+	color_quick_btn.text = "Color"
+	color_quick_btn.custom_minimum_size = Vector2(54, 34)
+	color_quick_btn.pressed.connect(_on_cycle_color_pressed)
+	tool_row.add_child(color_quick_btn)
+
+	var material_quick_btn := Button.new()
+	material_quick_btn.text = "Material"
+	material_quick_btn.custom_minimum_size = Vector2(68, 34)
+	material_quick_btn.pressed.connect(_on_cycle_material_pressed)
+	tool_row.add_child(material_quick_btn)
+
+	var anchor_quick_btn := Button.new()
+	anchor_quick_btn.text = "Anchor"
+	anchor_quick_btn.custom_minimum_size = Vector2(60, 34)
+	anchor_quick_btn.pressed.connect(_on_toggle_anchor_pressed)
+	tool_row.add_child(anchor_quick_btn)
+
+	var collide_quick_btn := Button.new()
+	collide_quick_btn.text = "Collide"
+	collide_quick_btn.custom_minimum_size = Vector2(64, 34)
+	collide_quick_btn.pressed.connect(_on_toggle_collide_pressed)
+	tool_row.add_child(collide_quick_btn)
+
 	var avatar_quick_btn := Button.new()
 	avatar_quick_btn.text = "Avatar"
 	avatar_quick_btn.custom_minimum_size = Vector2(62, 34)
@@ -605,6 +632,7 @@ func _build_studio_ui() -> void:
 	_build_toolbox_items()
 
 	_build_script_editor_panel()
+	_build_ui_editor_panel()
 
 	# Bottom Output Console
 	_output_panel = ColorRect.new()
@@ -641,6 +669,104 @@ func _build_studio_ui() -> void:
 	_build_settings_popup()
 	_build_ai_popup()
 	_build_ai_consent_popup()
+
+func _build_ui_editor_panel() -> void:
+	_ui_panel = ColorRect.new()
+	_ui_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui_panel.offset_left = 8
+	_ui_panel.offset_top = 76
+	_ui_panel.offset_right = -8
+	_ui_panel.offset_bottom = -90
+	_ui_panel.color = _theme()["panel"]
+	_ui_panel.visible = false
+	_hud_root.add_child(_ui_panel)
+
+	var root_box := VBoxContainer.new()
+	root_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_box.add_theme_constant_override("separation", 6)
+	_ui_panel.add_child(root_box)
+
+	var header := HBoxContainer.new()
+	root_box.add_child(header)
+	var heading := Label.new()
+	heading.text = "UI Editor  •  Screen Interface Builder"
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
+	var close_btn := Button.new()
+	close_btn.text = "Close"
+	close_btn.pressed.connect(func():
+		_ui_panel.visible = false
+		_on_tab_selected("Home")
+	)
+	header.add_child(close_btn)
+
+	var help := Label.new()
+	help.text = "Add interface elements to the preview. Select and arrange them in the canvas."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root_box.add_child(help)
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 4)
+	root_box.add_child(actions)
+	for item in [{"label": "+ Frame", "kind": "Frame"}, {"label": "+ Text", "kind": "Text"}, {"label": "+ Button", "kind": "Button"}]:
+		var add_btn := Button.new()
+		add_btn.text = item["label"]
+		add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_btn.pressed.connect(_add_ui_preview_element.bind(str(item["kind"])))
+		actions.add_child(add_btn)
+
+	var preview_title := Label.new()
+	preview_title.text = "Device Preview"
+	root_box.add_child(preview_title)
+
+	var preview_frame := PanelContainer.new()
+	preview_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_box.add_child(preview_frame)
+
+	_ui_canvas = Control.new()
+	_ui_canvas.custom_minimum_size = Vector2(280, 300)
+	_ui_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ui_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_frame.add_child(_ui_canvas)
+
+	var empty_hint := Label.new()
+	empty_hint.text = "Your UI preview appears here"
+	empty_hint.set_anchors_preset(Control.PRESET_CENTER)
+	empty_hint.position = Vector2(-90, -12)
+	empty_hint.add_theme_color_override("font_color", _theme()["muted"])
+	_ui_canvas.add_child(empty_hint)
+
+func _add_ui_preview_element(kind: String) -> void:
+	if _ui_canvas == null:
+		return
+	var hint := _ui_canvas.get_node_or_null("EmptyHint")
+	if hint != null:
+		hint.queue_free()
+	_ui_element_count += 1
+	var element_name := "%s_%d" % [kind, _ui_element_count]
+	if kind == "Frame":
+		var frame := ColorRect.new()
+		frame.name = element_name
+		frame.color = Color("#2878C8")
+		frame.position = Vector2(16 + ((_ui_element_count - 1) % 3) * 18, 18 + ((_ui_element_count - 1) % 4) * 18)
+		frame.size = Vector2(130, 72)
+		_ui_canvas.add_child(frame)
+	elif kind == "Text":
+		var text_label := Label.new()
+		text_label.name = element_name
+		text_label.text = "TextLabel"
+		text_label.position = Vector2(24, 24 + ((_ui_element_count - 1) * 34))
+		text_label.add_theme_color_override("font_color", _theme()["text"])
+		_ui_canvas.add_child(text_label)
+	else:
+		var ui_button := Button.new()
+		ui_button.name = element_name
+		ui_button.text = "Button"
+		ui_button.position = Vector2(24, 24 + ((_ui_element_count - 1) * 42))
+		ui_button.size = Vector2(120, 34)
+		_ui_canvas.add_child(ui_button)
+	_append_log("UI Editor: added %s." % element_name, "info")
 
 func _apply_theme() -> void:
 	var t := _theme()
@@ -1428,6 +1554,8 @@ func _on_tab_selected(tab_name: String) -> void:
 		b.button_pressed = (k == tab_name)
 	if _script_panel != null:
 		_script_panel.visible = (tab_name == "Script")
+	if _ui_panel != null:
+		_ui_panel.visible = (tab_name == "UI")
 		if tab_name == "Script" and _script_edit != null:
 			_script_edit.text = str(_part_meta.get(_selected_part_name, {}).get("script", ""))
 	if tab_name == "Model":
@@ -1445,9 +1573,11 @@ func _on_tab_selected(tab_name: String) -> void:
 				explorer_open = true
 		"Avatar":
 			_on_open_profile_popup()
+		"UI":
+			if _ui_panel != null:
+				_ui_panel.visible = true
 		"Test":
-			if not is_playtesting:
-				_on_playtest_pressed()
+			_append_log("Use Play, Pause, and Stop controls to test your project.", "info")
 		"View":
 			_on_toggle_dock_drawer()
 		"Plugins":
