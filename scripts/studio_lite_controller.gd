@@ -131,6 +131,13 @@ var _player_rig: CharacterBody3D
 var _player_name_tag: Label3D
 var _move_dir: Vector2 = Vector2.ZERO
 var _jump_queued: bool = false
+var _camera_yaw: float = 0.0
+var _camera_pitch: float = 0.12
+var _look_touch_index: int = -1
+var _joystick_touch_index: int = -1
+var _look_mouse_down: bool = false
+var _joystick_mouse_down: bool = false
+var _joystick_knob: Panel
 
 # UI Nodes
 var _studio_layer: CanvasLayer
@@ -286,27 +293,39 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not is_playtesting or is_paused or _player_rig == null or not is_instance_valid(_player_rig):
 		return
+
 	var vel := _player_rig.velocity
-	if not _player_rig.is_on_floor():
-		vel.y -= 22.0 * delta
-	elif _jump_queued:
-		vel.y = 9.5
+	if _player_rig.is_on_floor():
+		if _jump_queued:
+			vel.y = 9.5
+		else:
+			vel.y = -0.5
 		_jump_queued = false
 	else:
-		_jump_queued = false
+		vel.y -= 22.0 * delta
+
+	# Move relative to the direction the camera is facing.
+	var forward := Vector3(-sin(_camera_yaw), 0.0, -cos(_camera_yaw))
+	var right := Vector3(cos(_camera_yaw), 0.0, -sin(_camera_yaw))
+	var move_vector := right * _move_dir.x + forward * -_move_dir.y
+	if move_vector.length() > 1.0:
+		move_vector = move_vector.normalized()
 
 	var speed := 6.5
-	vel.x = _move_dir.x * speed
-	vel.z = _move_dir.y * speed
+	vel.x = move_vector.x * speed
+	vel.z = move_vector.z * speed
 	_player_rig.velocity = vel
 	_player_rig.move_and_slide()
 
-	if absf(_move_dir.x) > 0.05 or absf(_move_dir.y) > 0.05:
-		_player_rig.rotation.y = atan2(_move_dir.x, _move_dir.y)
+	if move_vector.length() > 0.05:
+		_player_rig.rotation.y = atan2(-move_vector.x, -move_vector.z)
 
 	var cam := get_node_or_null("Camera3D") as Camera3D
 	if cam != null:
-		var target_cam_pos := _player_rig.global_position + Vector3(0.0, 4.5, 7.5)
+		var distance := 7.5
+		var height := 4.5 + _camera_pitch * 2.0
+		var camera_offset := Vector3(sin(_camera_yaw) * distance, height, cos(_camera_yaw) * distance)
+		var target_cam_pos := _player_rig.global_position + camera_offset
 		cam.global_position = cam.global_position.lerp(target_cam_pos, clampf(delta * 8.0, 0.0, 1.0))
 		cam.look_at(_player_rig.global_position + Vector3(0.0, 1.2, 0.0), Vector3.UP)
 
@@ -1010,58 +1029,129 @@ func _on_run_script() -> void:
 func _build_touch_controls() -> void:
 	_touch_pad = Control.new()
 	_touch_pad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_touch_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# PASS allows the child joystick, look area, and jump button to receive touches.
+	_touch_pad.mouse_filter = Control.MOUSE_FILTER_PASS
 	_touch_pad.visible = false
 	_hud_root.add_child(_touch_pad)
 
-	var dpad_base := Control.new()
-	dpad_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	dpad_base.offset_left = 16
-	dpad_base.offset_bottom = -102
-	dpad_base.custom_minimum_size = Vector2(138, 138)
-	_touch_pad.add_child(dpad_base)
+	# Drag on the right side to rotate the third-person camera.
+	var look_area := Control.new()
+	look_area.anchor_left = 0.35
+	look_area.anchor_top = 0.0
+	look_area.anchor_right = 1.0
+	look_area.anchor_bottom = 1.0
+	look_area.offset_left = 0.0
+	look_area.offset_top = 0.0
+	look_area.offset_right = 0.0
+	look_area.offset_bottom = 0.0
+	look_area.mouse_filter = Control.MOUSE_FILTER_STOP
+	look_area.gui_input.connect(_on_camera_look_gui_input)
+	_touch_pad.add_child(look_area)
 
-	var btn_up := Button.new()
-	btn_up.text = "W"
-	btn_up.position = Vector2(46, 0)
-	btn_up.size = Vector2(46, 44)
-	btn_up.button_down.connect(func(): _move_dir.y = -1.0)
-	btn_up.button_up.connect(func(): _move_dir.y = 0.0)
-	dpad_base.add_child(btn_up)
+	# Analog movement joystick.
+	var joystick_base := Panel.new()
+	joystick_base.anchor_left = 0.0
+	joystick_base.anchor_top = 1.0
+	joystick_base.anchor_right = 0.0
+	joystick_base.anchor_bottom = 1.0
+	joystick_base.offset_left = 18.0
+	joystick_base.offset_top = -168.0
+	joystick_base.offset_right = 162.0
+	joystick_base.offset_bottom = -24.0
+	joystick_base.mouse_filter = Control.MOUSE_FILTER_STOP
+	joystick_base.gui_input.connect(_on_joystick_gui_input)
+	var base_style := StyleBoxFlat.new()
+	base_style.bg_color = Color(0.08, 0.10, 0.14, 0.72)
+	base_style.border_color = Color(0.75, 0.82, 0.92, 0.75)
+	base_style.set_border_width_all(2)
+	base_style.set_corner_radius_all(72)
+	joystick_base.add_theme_stylebox_override("panel", base_style)
+	_touch_pad.add_child(joystick_base)
 
-	var btn_down := Button.new()
-	btn_down.text = "S"
-	btn_down.position = Vector2(46, 92)
-	btn_down.size = Vector2(46, 44)
-	btn_down.button_down.connect(func(): _move_dir.y = 1.0)
-	btn_down.button_up.connect(func(): _move_dir.y = 0.0)
-	dpad_base.add_child(btn_down)
-
-	var btn_left := Button.new()
-	btn_left.text = "A"
-	btn_left.position = Vector2(0, 46)
-	btn_left.size = Vector2(46, 44)
-	btn_left.button_down.connect(func(): _move_dir.x = -1.0)
-	btn_left.button_up.connect(func(): _move_dir.x = 0.0)
-	dpad_base.add_child(btn_left)
-
-	var btn_right := Button.new()
-	btn_right.text = "D"
-	btn_right.position = Vector2(92, 46)
-	btn_right.size = Vector2(46, 44)
-	btn_right.button_down.connect(func(): _move_dir.x = 1.0)
-	btn_right.button_up.connect(func(): _move_dir.x = 0.0)
-	dpad_base.add_child(btn_right)
+	_joystick_knob = Panel.new()
+	_joystick_knob.position = Vector2(50.0, 50.0)
+	_joystick_knob.size = Vector2(44.0, 44.0)
+	_joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var knob_style := StyleBoxFlat.new()
+	knob_style.bg_color = Color(0.15, 0.58, 0.95, 0.95)
+	knob_style.set_corner_radius_all(22)
+	_joystick_knob.add_theme_stylebox_override("panel", knob_style)
+	joystick_base.add_child(_joystick_knob)
 
 	var jump_btn := Button.new()
 	jump_btn.text = "JUMP"
-	jump_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	jump_btn.offset_left = -108
-	jump_btn.offset_top = -168
-	jump_btn.offset_right = -16
-	jump_btn.offset_bottom = -104
-	jump_btn.pressed.connect(func(): _jump_queued = true)
+	jump_btn.anchor_left = 1.0
+	jump_btn.anchor_top = 1.0
+	jump_btn.anchor_right = 1.0
+	jump_btn.anchor_bottom = 1.0
+	jump_btn.offset_left = -116.0
+	jump_btn.offset_top = -116.0
+	jump_btn.offset_right = -18.0
+	jump_btn.offset_bottom = -42.0
+	jump_btn.custom_minimum_size = Vector2(98.0, 74.0)
+	jump_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	jump_btn.button_down.connect(func(): _jump_queued = true)
 	_touch_pad.add_child(jump_btn)
+
+func _on_joystick_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_joystick_touch_index = event.index
+			_update_joystick(event.position)
+		else:
+			if event.index == _joystick_touch_index:
+				_joystick_touch_index = -1
+				_move_dir = Vector2.ZERO
+				_reset_joystick_knob()
+	elif event is InputEventScreenDrag and event.index == _joystick_touch_index:
+		_update_joystick(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_joystick_mouse_down = event.pressed
+		if event.pressed:
+			_update_joystick(event.position)
+		else:
+			_move_dir = Vector2.ZERO
+			_reset_joystick_knob()
+	elif event is InputEventMouseMotion and _joystick_mouse_down:
+		_update_joystick(event.position)
+
+func _update_joystick(screen_pos: Vector2) -> void:
+	var base := _touch_pad.get_child(1) as Panel
+	if base == null:
+		return
+	var center := base.size * 0.5
+	var local_pos := screen_pos - base.global_position
+	var offset := local_pos - center
+	var radius := 48.0
+	if offset.length() > radius:
+		offset = offset.normalized() * radius
+	_move_dir = Vector2(offset.x / radius, offset.y / radius)
+	if _joystick_knob != null:
+		_joystick_knob.position = center + offset - _joystick_knob.size * 0.5
+
+func _reset_joystick_knob() -> void:
+	if _joystick_knob != null:
+		var base := _touch_pad.get_child(1) as Panel
+		if base != null:
+			_joystick_knob.position = base.size * 0.5 - _joystick_knob.size * 0.5
+
+func _on_camera_look_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_look_touch_index = event.index
+		else:
+			if event.index == _look_touch_index:
+				_look_touch_index = -1
+	elif event is InputEventScreenDrag and event.index == _look_touch_index:
+		_rotate_playtest_camera(event.relative)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_look_mouse_down = event.pressed
+	elif event is InputEventMouseMotion and _look_mouse_down:
+		_rotate_playtest_camera(event.relative)
+
+func _rotate_playtest_camera(relative: Vector2) -> void:
+	_camera_yaw -= relative.x * 0.008
+	_camera_pitch = clampf(_camera_pitch - relative.y * 0.006, -0.25, 0.75)
 
 func _build_profile_popup() -> void:
 	_profile_popup = ColorRect.new()
@@ -1794,6 +1884,10 @@ func _apply_avatar_colors_to_rig() -> void:
 func _despawn_user_avatar_rig() -> void:
 	_move_dir = Vector2.ZERO
 	_jump_queued = false
+	_look_touch_index = -1
+	_joystick_touch_index = -1
+	_look_mouse_down = false
+	_joystick_mouse_down = false
 	if _player_rig != null and is_instance_valid(_player_rig):
 		_player_rig.queue_free()
 	_player_rig = null
