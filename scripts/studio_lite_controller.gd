@@ -1,6 +1,6 @@
 extends Node3D
 
-const APP_VERSION := "v1.0.0 (v1)"
+const APP_VERSION := "v1.1.0"
 const SETTINGS_PATH := "user://studio_lite_v1_settings.json"
 const SECRETS_PATH := "user://studio_lite_v1_keys.cfg"
 const AVATAR_CACHE_PATH := "user://avatar_headshot.png"
@@ -326,11 +326,18 @@ func _build_studio_ui() -> void:
 	splash_center.add_child(splash_box)
 
 	var title_lbl := Label.new()
-	title_lbl.text = "STUDIO LITE %s" % APP_VERSION
+	title_lbl.text = "ROBLOX STUDIO LITE"
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_color_override("font_color", THEME_BLACK["text"])
-	title_lbl.add_theme_font_size_override("font_size", 18)
+	title_lbl.add_theme_font_size_override("font_size", 20)
 	splash_box.add_child(title_lbl)
+
+	var splash_subtitle := Label.new()
+	splash_subtitle.text = "Unofficial mobile creation workspace"
+	splash_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	splash_subtitle.add_theme_color_override("font_color", THEME_BLACK["muted"])
+	splash_subtitle.add_theme_font_size_override("font_size", 10)
+	splash_box.add_child(splash_subtitle)
 
 	_progress_bar = ProgressBar.new()
 	_progress_bar.min_value = 0.0
@@ -369,10 +376,11 @@ func _build_studio_ui() -> void:
 	badge.add_theme_color_override("font_color", THEME_BLACK["accent"])
 	tab_row.add_child(badge)
 
-	for tab_name in ["Home", "Model", "Script", "View"]:
+	for tab_name in ["Home", "Model", "Avatar", "Test", "View", "Plugins", "Script"]:
 		var tb := Button.new()
-		tb.text = tab_name
-		tb.custom_minimum_size = Vector2(52, 30)
+		var tab_labels := {"Home": "⌂ Home", "Model": "▦ Model", "Avatar": "◉ Avatar", "Test": "▶ Test", "View": "▤ View", "Plugins": "◇ Plugins", "Script": "{} Script"}
+		tb.text = str(tab_labels.get(tab_name, tab_name))
+		tb.custom_minimum_size = Vector2(68, 30)
 		tb.toggle_mode = true
 		tb.button_pressed = (tab_name == active_tab)
 		tb.pressed.connect(_on_tab_selected.bind(tab_name))
@@ -466,6 +474,24 @@ func _build_studio_ui() -> void:
 	spawn_btn.pressed.connect(_on_spawn_part_pressed.bind("Block"))
 	tool_row.add_child(spawn_btn)
 
+	var sphere_btn := Button.new()
+	sphere_btn.text = "+ Sphere"
+	sphere_btn.custom_minimum_size = Vector2(70, 34)
+	sphere_btn.pressed.connect(_on_spawn_part_pressed.bind("Sphere"))
+	tool_row.add_child(sphere_btn)
+
+	var cylinder_btn := Button.new()
+	cylinder_btn.text = "+ Cylinder"
+	cylinder_btn.custom_minimum_size = Vector2(78, 34)
+	cylinder_btn.pressed.connect(_on_spawn_part_pressed.bind("Cylinder"))
+	tool_row.add_child(cylinder_btn)
+
+	var wedge_btn := Button.new()
+	wedge_btn.text = "+ Wedge"
+	wedge_btn.custom_minimum_size = Vector2(70, 34)
+	wedge_btn.pressed.connect(_on_spawn_part_pressed.bind("Wedge"))
+	tool_row.add_child(wedge_btn)
+
 	var dup_btn := Button.new()
 	dup_btn.text = "Dup"
 	dup_btn.custom_minimum_size = Vector2(44, 34)
@@ -489,6 +515,18 @@ func _build_studio_ui() -> void:
 	_load_btn.custom_minimum_size = Vector2(52, 34)
 	_load_btn.pressed.connect(_on_load_pressed)
 	tool_row.add_child(_load_btn)
+
+	var avatar_quick_btn := Button.new()
+	avatar_quick_btn.text = "Avatar"
+	avatar_quick_btn.custom_minimum_size = Vector2(62, 34)
+	avatar_quick_btn.pressed.connect(_on_open_profile_popup)
+	tool_row.add_child(avatar_quick_btn)
+
+	var output_quick_btn := Button.new()
+	output_quick_btn.text = "Output"
+	output_quick_btn.custom_minimum_size = Vector2(62, 34)
+	output_quick_btn.pressed.connect(_on_toggle_output_panel)
+	tool_row.add_child(output_quick_btn)
 
 	# Mobile-Friendly Collapsible Explorer / Properties / Toolbox Drawer
 	_left_panel = ColorRect.new()
@@ -1397,7 +1435,32 @@ func _on_tab_selected(tab_name: String) -> void:
 		if _left_panel != null:
 			_left_panel.visible = true
 			explorer_open = true
+	match tab_name:
+		"Home":
+			_on_dock_selected("Explorer")
+		"Model":
+			_on_dock_selected("Toolbox")
+			if _left_panel != null:
+				_left_panel.visible = true
+				explorer_open = true
+		"Avatar":
+			_on_open_profile_popup()
+		"Test":
+			if not is_playtesting:
+				_on_playtest_pressed()
+		"View":
+			_on_toggle_dock_drawer()
+		"Plugins":
+			_on_open_ai_popup()
+		"Script":
+			if _script_panel != null:
+				_script_panel.visible = true
 	_append_log("Tab: %s" % tab_name, "info")
+
+func _on_toggle_output_panel() -> void:
+	if _output_panel != null:
+		_output_panel.visible = not _output_panel.visible
+		_append_log("Output panel %s." % ("shown" if _output_panel.visible else "hidden"), "info")
 
 func _on_tool_mode_selected(t_mode: String) -> void:
 	active_tool = t_mode
